@@ -36,4 +36,4 @@ cargo test
 - No network upload or analytics code is included in this starter.
 
 ## License
-MIT (see LICENSE).
+GPL3 (see LICENSE).
