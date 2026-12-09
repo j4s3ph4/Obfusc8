@@ -1,0 +1,11 @@
+[package]
+name = "obfusc8-core"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "obfusc8_core"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+regex = "1.11"
