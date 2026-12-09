@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun Obfusc8Screen() {
     var input by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
