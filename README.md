@@ -26,7 +26,7 @@
 - New PNG export to Pictures/Obfusc8.
 - Reopen-and-check of the saved PNG: dimensions are checked and every pixel in the selected region must be opaque black before success is reported.
 - Screenshot and non-secure display-capture blocking on the main workspace.
-- PIN-protected local recovery vault for an encrypted copy of the untouched image original, using an Android Keystore HMAC key to derive an AES-256-GCM key; recovery restores the original into the workspace and does not undo a redacted export.
+- Local encrypted recovery vault for one untouched image original, supporting a 6–12 digit PIN or a 16–128 character passphrase. New vault items use versioned AES-256-GCM encryption with a non-exportable Android Keystore HMAC key; legacy PIN vault items remain readable. Recovery restores the original into the workspace and does not undo a redacted export.
 - Android backup/device-transfer exclusion and cleartext network traffic disabled. The app currently declares no Internet permission.
 
 ### Rust processing core
@@ -60,7 +60,7 @@ These controls reduce common exposure paths; they do not protect against a roote
 - The original source file is intentionally left untouched. Users must manage originals separately.
 - Byte-array clearing is best effort and does not guarantee memory erasure.
 - Pixelation is visual obfuscation and may reveal information; opaque replacement is preferred for sensitive image regions.
-- Audio redaction, video redaction, EXIF/container metadata tools, biometric authentication, and secure deletion are not implemented. The recovery vault currently stores one latest image item in app-private no-backup storage; it is an early implementation, not an audited password-vault product.
+- Audio redaction, video redaction, EXIF/container metadata tools, biometric authentication, multi-item vault management, and secure deletion are not implemented. The recovery vault stores one latest image item in app-private no-backup storage; it is an early implementation, not an audited password-vault product. Passphrase entry is held in Compose UI state as a String while the dialog is open, so the app cannot guarantee its erasure from memory.
 - No anonymity, forensic resistance, or guaranteed secure erasure is claimed.
 
 ## Roadmap
@@ -70,6 +70,12 @@ These controls reduce common exposure paths; they do not protect against a roote
 3. Expand the recovery vault with item management, recovery-file validation, and dedicated security tests.
 4. Explore audio and video redaction with clear preview, export, and verification boundaries.
 5. Expand to desktop platforms after the security model and shared core stabilize.
+
+## Android APK builds
+
+The CI workflow builds a debug APK for testing. A manual workflow run or a `v*` tag also builds an **unsigned** release APK for pre-release testing. Download the `obfusc8-release-apk-unsigned` artifact from the corresponding GitHub Actions run. It is not ready for public distribution until it is signed with a protected release key and tested on supported devices. Never commit a keystore or signing passwords to the repository.
+
+Current app version: **0.2.0** (version code 2).
 
 ## Build Android
 
