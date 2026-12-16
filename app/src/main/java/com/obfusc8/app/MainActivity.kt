@@ -77,6 +77,11 @@ private fun Obfusc8Screen() {
     var imageViewSize by remember { mutableStateOf(IntSize.Zero) }
     var status by remember { mutableStateOf("Choose an image to begin.") }
     var isSaving by remember { mutableStateOf(false) }
+    var vaultItemId by remember { mutableStateOf(context.getSharedPreferences("obfusc8_vault_index", 0).getString("latest_item", null)) }
+    var vaultDialog by remember { mutableStateOf(false) }
+    var vaultMode by remember { mutableStateOf("store") }
+    var vaultPin by remember { mutableStateOf("") }
+    var vaultBusy by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) scope.launch {
@@ -227,6 +232,94 @@ private fun Obfusc8Screen() {
                         Text(status, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("PIN-PROTECTED RECOVERY VAULT", color = MaterialTheme.colorScheme.secondary,
+                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text("Keep an encrypted copy of the untouched original. Restoring returns it to this workspace; it never reverses a permanently redacted export.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = { vaultMode = "store"; vaultPin = ""; vaultDialog = true },
+                            enabled = sourceBitmap != null && !vaultBusy, modifier = Modifier.fillMaxWidth()) {
+                            Text("Save original to encrypted vault")
+                        }
+                        OutlinedButton(onClick = { vaultMode = "restore"; vaultPin = ""; vaultDialog = true },
+                            enabled = vaultItemId != null && !vaultBusy, modifier = Modifier.fillMaxWidth()) {
+                            Text("Unlock & restore original")
+                        }
+                        if (vaultItemId != null) Text("An encrypted recovery copy is stored on this device.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
+                if (vaultDialog) {
+                    AlertDialog(
+                        onDismissRequest = { if (!vaultBusy) { vaultDialog = false; vaultPin = "" } },
+                        title = { Text(if (vaultMode == "store") "Protect original" else "Unlock recovery copy") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Enter your 6–12 digit PIN. Keep it safe: losing access to the PIN can make this recovery copy unrecoverable.")
+                                OutlinedTextField(
+                                    value = vaultPin,
+                                    onValueChange = { value -> if (value.length <= 12 && value.all(Char::isDigit)) vaultPin = value },
+                                    label = { Text("Vault PIN") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(enabled = vaultPin.length in 6..12 && !vaultBusy, onClick = {
+                                val pin = vaultPin.toCharArray()
+                                vaultPin = ""
+                                vaultBusy = true
+                                vaultDialog = false
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            if (vaultMode == "store") {
+                                                val bitmap = sourceBitmap ?: error("Choose an image first")
+                                                val stream = ByteArrayOutputStream()
+                                                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+                                                val original = stream.toByteArray()
+                                                val id = java.util.UUID.randomUUID().toString()
+                                                try { RecoveryVault.store(context, id, original, pin) }
+                                                finally { original.fill(0); stream.reset() }
+                                                context.getSharedPreferences("obfusc8_vault_index", 0).edit()
+                                                    .putString("latest_item", id).apply()
+                                                id
+                                            } else {
+                                                val id = vaultItemId ?: error("No recovery copy found")
+                                                val restored = RecoveryVault.restore(context, id, pin)
+                                                try {
+                                                    val bitmap = BitmapFactory.decodeByteArray(restored, 0, restored.size)
+                                                        ?: error("Recovery data is not a supported image")
+                                                    require(bitmap.width.toLong() * bitmap.height <= MAX_DECODED_PIXELS)
+                                                    bitmap
+                                                } finally { restored.fill(0) }
+                                            }
+                                        }
+                                    }
+                                    vaultBusy = false
+                                    result.onSuccess { value ->
+                                        if (vaultMode == "store") {
+                                            vaultItemId = value as String
+                                            status = "Original encrypted in the local recovery vault."
+                                        } else {
+                                            sourceBitmap = value as Bitmap
+                                            selection = null
+                                            status = "Original restored into the workspace. No redacted export was altered."
+                                        }
+                                    }.onFailure { status = it.message ?: "Vault operation failed." }
+                                }
+                            }) { Text(if (vaultMode == "store") "Encrypt & save" else "Unlock") }
+                        },
+                        dismissButton = { TextButton(onClick = { vaultDialog = false; vaultPin = "" }, enabled = !vaultBusy) { Text("Cancel") } }
+                    )
                 }
 
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
