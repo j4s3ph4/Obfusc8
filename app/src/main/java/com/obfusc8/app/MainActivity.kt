@@ -300,6 +300,7 @@ private fun Obfusc8Screen() {
                                 scope.launch {
                                     val result = withContext(Dispatchers.IO) {
                                         runCatching {
+                                            try {
                                             if (vaultMode == "store") {
                                                 val bitmap = sourceBitmap ?: error("Choose an image first")
                                                 val stream = ByteArrayOutputStream()
@@ -320,6 +321,9 @@ private fun Obfusc8Screen() {
                                                     require(bitmap.width.toLong() * bitmap.height <= MAX_DECODED_PIXELS)
                                                     bitmap
                                                 } finally { restored.fill(0) }
+                                            }
+                                            } finally {
+                                                credential.fill('\\u0000')
                                             }
                                         }
                                     }
