@@ -23,6 +23,8 @@
 - Image import through Android's system document picker.
 - Bounded source-file reads (50 MiB maximum) and bounded image decoding (maximum 25 megapixels after sampling).
 - Manual drag-to-select rectangular redaction.
+- Bundled, offline ML Kit OCR and face detection to suggest candidate redaction regions on-device; recognized text is not retained by the scanner.
+- Candidate review overlays, next-suggestion navigation, and one-pass export of up to 100 reviewed AI regions.
 - Opaque black replacement on a newly flattened bitmap; the source bitmap is not modified.
 - New PNG export to Pictures/Obfusc8.
 - Reopen-and-check of the saved PNG: dimensions are checked and every pixel in the selected region must be opaque black before success is reported.
@@ -56,12 +58,13 @@ These controls reduce common exposure paths; they do not protect against a roote
 
 ## Important limitations
 
-- Users must manually select every sensitive area. Automatic face, text, plate, or object detection is not implemented.
-- Export verification checks only the selected rectangle and image dimensions. It cannot prove that every sensitive detail was selected.
+- AI-assisted face and OCR candidate suggestions are available for imported images, but they are not exhaustive or guaranteed. Users must inspect the entire image and may add manual selections. License plates, arbitrary objects, and every document/ID format are not reliably detected.
+- Export verification checks every rectangle supplied to the exporter and the output dimensions. It cannot prove that every sensitive detail was detected or selected.
 - The original source file is intentionally left untouched. Users must manage originals separately.
 - Byte-array clearing is best effort and does not guarantee memory erasure.
 - Pixelation is visual obfuscation and may reveal information; opaque replacement is preferred for sensitive image regions.
 - Audio redaction, video redaction, EXIF/container metadata tools, biometric authentication, multi-item vault management, and secure deletion are not implemented. The recovery vault stores one latest image item in app-private no-backup storage; it is an early implementation, not an audited password-vault product. Passphrase entry is held in Compose UI state as a String while the dialog is open, so the app cannot guarantee its erasure from memory.
+- OCR and face inference use bundled ML Kit models locally; the app does not upload images or recognized text. Model accuracy varies by image quality, language, orientation, and device.
 - No anonymity, forensic resistance, or guaranteed secure erasure is claimed.
 
 ## Roadmap
