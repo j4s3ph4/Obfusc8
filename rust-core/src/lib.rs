@@ -128,7 +128,7 @@ mod tests {
 #[cfg(target_os = "android")]
 mod android_jni {
     use super::redact_text;
-    use jni::objects::{JClass, JString};
+    use jni::objects::{JObject, JString};
     use jni::sys::{jboolean, jstring};
     use jni::JNIEnv;
     use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -136,7 +136,7 @@ mod android_jni {
     #[no_mangle]
     pub extern "system" fn Java_com_obfusc8_app_NativeRedactor_redactTextNative(
         mut env: JNIEnv,
-        _class: JClass,
+        _this: JObject,
         input: JString,
         redact_emails: jboolean,
         redact_phones: jboolean,
