@@ -14,4 +14,14 @@ internal object NativeRedactor {
         redactEmails: Boolean,
         redactPhones: Boolean
     ): String
+
+    external fun fillBlackRgba8Native(
+        rgba: ByteArray,
+        imageWidth: Int,
+        imageHeight: Int,
+        x: Int,
+        y: Int,
+        regionWidth: Int,
+        regionHeight: Int
+    ): ByteArray
 }
