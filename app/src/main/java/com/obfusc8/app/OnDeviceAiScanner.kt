@@ -95,7 +95,7 @@ object OnDeviceAiScanner {
             }
             if (!duplicate) unique += candidate
         }
-        return unique.sortedWith(compareBy<AiDetectedRegion> { it.bounds.top }.thenBy { it.bounds.left })
+        return unique.sortedWith(compareBy<AiDetectedRegion> { it.bounds.top }.thenBy { it.bounds.left }).take(100)
     }
 
     private suspend fun <T> Task<T>.awaitResult(): T =
