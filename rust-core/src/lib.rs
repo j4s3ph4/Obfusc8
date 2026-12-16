@@ -128,8 +128,9 @@ mod tests {
 #[cfg(target_os = "android")]
 mod android_jni {
     use super::redact_text;
-    use jni::objects::{JObject, JString};
-    use jni::sys::{jboolean, jstring};
+    use super::{fill_rgba8, RedactionRegion};
+    use jni::objects::{JByteArray, JObject, JString};
+    use jni::sys::{jboolean, jbyteArray, jint, jstring};
     use jni::JNIEnv;
     use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -168,5 +169,72 @@ mod android_jni {
                 std::ptr::null_mut()
             }
         }
+
+
+    /// Opaque black fill for one bounded RGBA8 rectangle.
+    /// Android currently caps decoded images at 25 megapixels (100 MiB RGBA).
+    #[no_mangle]
+    pub extern "system" fn Java_com_obfusc8_app_NativeRedactor_fillBlackRgba8Native(
+        mut env: JNIEnv,
+        _this: JObject,
+        rgba: JByteArray,
+        image_width: jint,
+        image_height: jint,
+        x: jint,
+        y: jint,
+        region_width: jint,
+        region_height: jint,
+    ) -> jbyteArray {
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            const MAX_RGBA_BYTES: usize = 100 * 1024 * 1024;
+            if image_width <= 0 || image_height <= 0 || x < 0 || y < 0
+                || region_width <= 0 || region_height <= 0 {
+                return Err("Invalid image dimensions or redaction region");
+            }
+            let expected = (image_width as usize)
+                .checked_mul(image_height as usize)
+                .and_then(|pixels| pixels.checked_mul(4))
+                .ok_or("Image dimensions overflow")?;
+            if expected > MAX_RGBA_BYTES {
+                return Err("Image exceeds the 25-megapixel native processing limit");
+            }
+            let mut source = env.convert_byte_array(&rgba)
+                .map_err(|_| "Could not read image buffer")?;
+            if source.len() != expected {
+                source.fill(0);
+                return Err("RGBA buffer length does not match image dimensions");
+            }
+            let processed = fill_rgba8(
+                &source,
+                image_width as u32,
+                image_height as u32,
+                &[RedactionRegion {
+                    x: x as u32,
+                    y: y as u32,
+                    width: region_width as u32,
+                    height: region_height as u32,
+                }],
+                [0, 0, 0, 255],
+            );
+            source.fill(0);
+            let mut output = processed.map_err(|_| "Rust image redaction failed")?;
+            let java_output = env.byte_array_from_slice(&output)
+                .map_err(|_| "Could not allocate redacted image buffer")?;
+            output.fill(0);
+            Ok::<jbyteArray, &'static str>(java_output.into_raw())
+        }));
+
+        match result {
+            Ok(Ok(output)) => output,
+            Ok(Err(message)) => {
+                let _ = env.throw_new("java/lang/IllegalArgumentException", message);
+                std::ptr::null_mut()
+            }
+            Err(_) => {
+                let _ = env.throw_new("java/lang/IllegalStateException", "Native image redaction failed");
+                std::ptr::null_mut()
+            }
+        }
+    }
     }
 }
