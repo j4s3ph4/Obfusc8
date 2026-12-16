@@ -1,40 +1,80 @@
 # Obfusc8
 
-**Obfusc8** is a local-first privacy and redaction project by f4lkN Studios, built around an Android application and a Rust processing core.
+**Obfusc8** is a local-first privacy and media-redaction toolkit by **f4lkN Studios**. It combines an Android application built with Kotlin and Jetpack Compose with a Rust processing core, with the goal of helping people remove sensitive information from content before sharing it.
 
-> **Status: early development.** The Android app now supports local image import, rectangular opaque redaction, fresh PNG export and saved-output verification. It is not a complete media-sanitization or anonymity product.
+> **Development status: early-stage.** The current Android workflow supports manual image-region redaction, flattened PNG export, and a limited check of the saved output. Obfusc8 is not yet a complete media-sanitization, anonymity, or forensic-security product.
 
-## Implemented
+## What Obfusc8 aims to provide
 
-- Android application shell using Kotlin and Jetpack Compose.
-- On-device text preview for email addresses and phone-like sequences.
-- Image picker import using Android's document picker; no broad storage permission is requested.
+- A clean, privacy-focused workspace for preparing content before sharing.
+- Manual redaction of sensitive image regions using opaque replacement.
+- Pattern-based text redaction for common identifiers such as email addresses and phone numbers.
+- A Rust core for bounded, reusable text and image-processing primitives.
+- Local-first processing, clear privacy boundaries, and safer export handling.
+- A cross-platform architecture, with Android first and desktop support planned.
+
+## Current implementation
+
+### Android application
+
+- Kotlin + Jetpack Compose interface.
+- Local text preview for email addresses and phone-like sequences.
+- Image import through Android's system document picker.
 - Bounded source-file reads (50 MiB maximum) and bounded image decoding (maximum 25 megapixels after sampling).
-- Screenshot and non-secure display-capture blocking on the main workspace.
-- Android backup/device-transfer exclusion and cleartext network traffic disabled; no Internet permission is declared.
-- Weekly Dependabot checks for Gradle, Cargo, and GitHub Actions dependencies.
-- Drag-to-select rectangular image redaction.
+- Manual drag-to-select rectangular redaction.
 - Opaque black replacement on a newly flattened bitmap; the source bitmap is not modified.
-- Fresh PNG export to Pictures/Obfusc8.
-- Reopen-and-verify export: dimensions are checked and every pixel in the selected rectangle must be opaque black before the app reports success.
-- Decoding and PNG re-encoding discard source container metadata rather than copying it into the exported file.
-- Rust text and bounded RGBA pixelation/opaque-fill primitives, with redaction-level presets.
-- Rust unit tests and Android/Rust CI workflow.
+- New PNG export to Pictures/Obfusc8.
+- Reopen-and-check of the saved PNG: dimensions are checked and every pixel in the selected region must be opaque black before success is reported.
+- Screenshot and non-secure display-capture blocking on the main workspace.
+- Android backup/device-transfer exclusion and cleartext network traffic disabled. The app currently declares no Internet permission.
 
-## Important limits
+### Rust processing core
 
-- The user must manually select every sensitive area. The app does not detect faces, text, license plates, or other sensitive content automatically.
-- Export verification proves only that the selected rectangle in the saved PNG is opaque black and that dimensions match. It does not prove that all sensitive information was selected or that the image is anonymous.
-- The original file is left untouched. Users should handle or delete originals themselves according to their needs.
-- Images are decoded and re-encoded locally. The current UI exports PNG only; it does not preserve original metadata or source format.
-- Audio and video redaction are not implemented.
-- The Rust RGBA primitives are library functions and are not yet called by the Android UI; Android's Bitmap pipeline provides the working image workflow.
-- Pixelation remains visual obfuscation and is not appropriate for high-risk secrets. Opaque replacement is used by the Android export workflow.
-- No biometric vault, encrypted storage, cloud upload, analytics, or automatic sensitive-content detection is implemented.
+- Heuristic email and phone text substitutions.
+- Bounded RGBA8 pixelation and opaque-fill primitives.
+- Basic, Enhanced, Strong, and Maximum image treatment presets.
+- Unit tests for redaction behavior, buffer validation, and invalid regions.
+
+The Rust image primitives are library functions; the current Android bitmap workflow does not yet call them through JNI.
+
+## Security and privacy model
+
+Obfusc8 is designed around local processing and data minimization:
+
+- No image or text upload, cloud processing, analytics, or advertising integration is implemented.
+- No broad storage, contacts, microphone, camera, location, or Internet permission is currently declared.
+- Imported files are size-limited before decoding, and image dimensions are independently bounded.
+- The Android workspace blocks ordinary screenshots and non-secure display capture.
+- Backup/device-transfer extraction is disabled for app data.
+- Cleartext network traffic is disabled.
+- Export creates a new flattened PNG rather than modifying the original file.
+- Temporary import/export byte arrays are cleared on a best-effort basis.
+
+These controls reduce common exposure paths; they do not protect against a rooted or compromised device, privileged malware, external cameras, or operating-system vulnerabilities.
+
+## Important limitations
+
+- Users must manually select every sensitive area. Automatic face, text, plate, or object detection is not implemented.
+- Export verification checks only the selected rectangle and image dimensions. It cannot prove that every sensitive detail was selected.
+- The original source file is intentionally left untouched. Users must manage originals separately.
+- Byte-array clearing is best effort and does not guarantee memory erasure.
+- Pixelation is visual obfuscation and may reveal information; opaque replacement is preferred for sensitive image regions.
+- Audio redaction, video redaction, EXIF/container metadata tools, biometric authentication, encrypted vault storage, and secure deletion are not implemented.
+- No anonymity, forensic resistance, or guaranteed secure erasure is claimed.
+
+## Roadmap
+
+1. Complete and review the current Android security and export workflow.
+2. Add robust image format handling and stronger saved-artifact verification.
+3. Connect the Rust core to Android through a carefully scoped JNI boundary.
+4. Add explicit metadata inspection and removal with tests.
+5. Design an encrypted local vault using vetted platform-backed key management.
+6. Explore audio and video redaction with clear preview, export, and verification boundaries.
+7. Expand to desktop platforms after the security model and shared core stabilize.
 
 ## Build Android
 
-Requirements: Android Studio, JDK 17, Android SDK 35.
+Requirements: Android Studio, JDK 17, and Android SDK 35.
 
 1. Open the repository in Android Studio.
 2. Allow Gradle sync to complete.
@@ -44,24 +84,19 @@ Requirements: Android Studio, JDK 17, Android SDK 35.
 
 Requirements: stable Rust and Cargo.
 
-    cd rust-core
-    cargo test
+```sh
+cd rust-core
+cargo test
+```
 
-## Security and privacy
+## Security reporting
 
-- Processing is local-first. The current app does not upload images or text.
-- The app uses the Android document picker rather than requesting broad storage access.
-- The main workspace blocks ordinary screenshots and non-secure display capture; this does not defend against a compromised or rooted device.
-- Backup/device-transfer extraction is disabled, cleartext traffic is blocked, and the app currently declares no Internet permission.
-- Imported source files are capped at 50 MiB before decoding; decoded image dimensions are independently bounded.
-- Image import is bounded to reduce memory-exhaustion risk. Extremely large images are rejected or sampled down before editing.
-- Text matching is heuristic and can miss unusual formats or redact legitimate content. Inspect every result.
-- A preview is not a secure redaction. Never share the original source when sensitive information must be removed.
-- A successful image export means the saved PNG was reopened and the selected rectangle was verified. It is not a guarantee that every sensitive detail was selected.
-- The project does not claim anonymity, forensic resistance, or guaranteed detection.
-
-See SECURITY.md for vulnerability reporting guidance.
+Please do not publish exploitable vulnerabilities, personal data, or sensitive proof-of-concept files in public issues. See [SECURITY.md](SECURITY.md) for reporting guidance and the current security boundaries.
 
 ## License
 
-GPL-3.0-only. See LICENSE.
+GPL-3.0-only. See [LICENSE](LICENSE).
+
+---
+
+**Created by f4lkN Studios**
