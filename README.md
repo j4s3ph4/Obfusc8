@@ -71,12 +71,37 @@ These controls reduce common exposure paths; they do not protect against a roote
 4. Explore audio and video redaction with clear preview, export, and verification boundaries.
 5. Expand to desktop platforms after the security model and shared core stabilize.
 
-## Android APK builds
+## Android APK builds and signed releases
 
-The CI workflow builds a debug APK for testing. A manual workflow run or a `v*` tag also builds an **unsigned** release APK for pre-release testing. Download the `obfusc8-release-apk-unsigned` artifact from the corresponding GitHub Actions run. It is not ready for public distribution until it is signed with a protected release key and tested on supported devices. Never commit a keystore or signing passwords to the repository.
+The CI workflow builds a debug APK for testing. A manual workflow run or a `v*` tag builds the release variant, signs it, verifies the APK signature, and uploads the signed APK artifact. A pushed `v*` tag also publishes a GitHub Release with the signed APK attached.
+
+### One-time release-key setup
+
+Create and retain the release keystore on a trusted machine. Do not commit it, upload it to an issue, or send its passwords in chat. Keep an offline backup: losing the signing key can prevent users from installing updates over an existing release.
+
+```sh
+keytool -genkeypair -v -keystore obfusc8-release.jks -alias obfusc8-release -keyalg RSA -keysize 4096 -validity 10000
+```
+
+In the repository, open **Settings → Secrets and variables → Actions** and add these repository secrets:
+
+- `ANDROID_KEYSTORE_BASE64`: base64 encoding of the JKS file (Linux: `base64 -w 0 obfusc8-release.jks`; macOS: `base64 obfusc8-release.jks | tr -d '\\n'`).
+- `ANDROID_KEYSTORE_PASSWORD`: keystore password.
+- `ANDROID_KEY_ALIAS`: `obfusc8-release` (or the alias you chose).
+- `ANDROID_KEY_PASSWORD`: private-key password.
+
+Never paste secret values into source files, workflow logs, issues, or pull requests. Restrict who can change release workflows and trigger releases.
+
+### Build and publish
+
+1. Add the four Actions secrets above.
+2. Run **Actions → Obfusc8 CI → Run workflow** to build and verify a signed test APK; download the `obfusc8-release-apk-signed` artifact.
+3. Install and test that APK on real supported devices.
+4. After approving and merging the release code, create and push a version tag such as `v0.2.0` on the intended release commit. The workflow signs the APK, verifies its certificate, and attaches it to the GitHub Release.
+
+A manual workflow run uploads an artifact but does not publish a GitHub Release. A tag push publishes the release. The workflow fails if any signing secret is missing. The keystore is written only to the temporary GitHub runner and removed after signing.
 
 Current app version: **0.2.0** (version code 2).
-
 ## Build Android
 
 Requirements: Android Studio, JDK 17, and Android SDK 35.
