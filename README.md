@@ -65,12 +65,11 @@ These controls reduce common exposure paths; they do not protect against a roote
 ## Roadmap
 
 1. Complete and review the current Android security and export workflow.
-2. Add robust image format handling and stronger saved-artifact verification.
-3. Connect the Rust core to Android through a carefully scoped JNI boundary.
-4. Add explicit metadata inspection and removal with tests.
-5. Design an encrypted local vault using vetted platform-backed key management.
-6. Explore audio and video redaction with clear preview, export, and verification boundaries.
-7. Expand to desktop platforms after the security model and shared core stabilize.
+2. Extend the JNI boundary to bounded image buffers and test Kotlin/Rust output parity.
+3. Add robust image format handling, metadata inspection/removal, and stronger saved-artifact verification.
+4. Design an encrypted local vault using vetted platform-backed key management.
+5. Explore audio and video redaction with clear preview, export, and verification boundaries.
+6. Expand to desktop platforms after the security model and shared core stabilize.
 
 ## Build Android
 
