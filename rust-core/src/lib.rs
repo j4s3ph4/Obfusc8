@@ -122,9 +122,7 @@ mod tests {
 }
 
 
-// JNI boundary: expose only bounded text redaction to the Android UI.
-// Image buffers remain in the existing Kotlin export path until a separately
-// tested bitmap/JNI contract is introduced.
+// JNI boundary: expose bounded text and image redaction operations to Android.
 #[cfg(target_os = "android")]
 mod android_jni {
     use super::redact_text;
@@ -169,7 +167,7 @@ mod android_jni {
                 std::ptr::null_mut()
             }
         }
-
+    }
 
     /// Opaque black fill for one bounded RGBA8 rectangle.
     /// Android currently caps decoded images at 25 megapixels (100 MiB RGBA).
@@ -235,6 +233,5 @@ mod android_jni {
                 std::ptr::null_mut()
             }
         }
-    }
     }
 }
