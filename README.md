@@ -14,7 +14,9 @@
 
 ## Planned development
 
-- Image redaction: irreversible pixelation/blur export and metadata inspection/removal.
+- Image redaction primitives: bounded pixelation and opaque solid-fill operations on decoded RGBA buffers.
+- Redaction presets: Basic and Enhanced use pixelation; Strong and Maximum use opaque fill. Pixelation is not secure removal, and presets are visual treatments rather than security certifications.
+- Redaction categories: Text and Image have processing primitives; Audio, Video, and Metadata are planned and currently unsupported.
 - Audio redaction: mute or replace selected ranges and remove supported metadata.
 - Video redaction: track and redact selected regions across frames, mute ranges, and sanitize supported metadata.
 - Safe export pipeline with output re-open, verification, and clear warnings.
@@ -44,7 +46,7 @@ Requirements: stable Rust and Cargo.
 - Text matching is heuristic and can miss unusual formats or redact legitimate content. Inspect every result.
 - A preview is not a secure redaction. Never share the original source when sensitive information must be removed.
 - Do not rely on a visual overlay, crop, blur layer, or annotation as irreversible redaction. A secure export must remove the underlying content and be independently checked.
-- Metadata removal is not yet implemented.
+- Image file decoding/import, metadata removal, flattening, export, and saved-output verification are not yet implemented. Audio, video, and metadata redaction are also unsupported.
 - The project does not claim to provide anonymity, forensic resistance, or guaranteed detection.
 
 See SECURITY.md for vulnerability reporting guidance.
