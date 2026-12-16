@@ -1,13 +1,17 @@
 package com.obfusc8.app
 
+/**
+ * Kotlin-facing facade. Actual pattern matching is performed by the Rust core.
+ * Keep a strict input bound before crossing the JNI boundary.
+ */
 object TextRedactor {
-    private val email = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
-    private val phone = Regex("(?<!\\w)(?:\\+?\\d[\\d .()\\-]{6,}\\d)(?!\\w)")
+    private const val MAX_TEXT_BYTES = 1_048_576
 
     fun redact(source: String, emails: Boolean, phones: Boolean): String {
-        var result = source
-        if (emails) result = email.replace(result, "[EMAIL REDACTED]")
-        if (phones) result = phone.replace(result, "[PHONE REDACTED]")
-        return result
+        require(source.toByteArray(Charsets.UTF_8).size <= MAX_TEXT_BYTES) {
+            "Text exceeds the 1 MiB processing limit"
+        }
+        if (!emails && !phones) return source
+        return NativeRedactor.redactTextNative(source, emails, phones)
     }
 }
