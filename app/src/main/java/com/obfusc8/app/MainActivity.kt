@@ -3,9 +3,6 @@ package com.obfusc8.app
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas as AndroidCanvas
-import android.graphics.Paint
-import android.graphics.Rect as AndroidRect
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -298,6 +295,50 @@ private fun decodeBoundedImage(bytes: ByteArray): Bitmap {
     return decoded.copy(Bitmap.Config.ARGB_8888, false) ?: error("Could not create processing bitmap")
 }
 
+private fun redactBitmapWithRust(
+    source: Bitmap,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int
+): Bitmap {
+    val pixelCount = source.width.toLong() * source.height.toLong()
+    require(pixelCount in 1..25_000_000L) { "Image exceeds the native processing limit" }
+    val argb = IntArray(pixelCount.toInt())
+    val rgba = ByteArray(pixelCount.toInt() * 4)
+    var output: ByteArray? = null
+    try {
+        source.getPixels(argb, 0, source.width, 0, 0, source.width, source.height)
+        for (i in argb.indices) {
+            val color = argb[i]
+            val offset = i * 4
+            rgba[offset] = (color ushr 16).toByte()
+            rgba[offset + 1] = (color ushr 8).toByte()
+            rgba[offset + 2] = color.toByte()
+            rgba[offset + 3] = (color ushr 24).toByte()
+        }
+        output = NativeRedactor.fillBlackRgba8Native(
+            rgba, source.width, source.height, left, top, right - left, bottom - top
+        )
+        check(output.size == rgba.size) { "Native image output length mismatch" }
+        for (i in argb.indices) {
+            val offset = i * 4
+            val r = output[offset].toInt() and 0xFF
+            val g = output[offset + 1].toInt() and 0xFF
+            val b = output[offset + 2].toInt() and 0xFF
+            val a = output[offset + 3].toInt() and 0xFF
+            argb[i] = android.graphics.Color.argb(a, r, g, b)
+        }
+        return Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888).apply {
+            setPixels(argb, 0, source.width, 0, 0, source.width, source.height)
+        }
+    } finally {
+        argb.fill(0)
+        rgba.fill(0)
+        output?.fill(0)
+    }
+}
+
 private fun exportVerifiedPng(
     context: android.content.Context,
     source: Bitmap,
@@ -312,14 +353,7 @@ private fun exportVerifiedPng(
     val bottom = ceil(selection.bottom * source.height / viewHeight).toInt().coerceIn(top + 1, source.height)
     require(right - left >= 2 && bottom - top >= 2) { "Selection is too small" }
 
-    val flattened = source.copy(Bitmap.Config.ARGB_8888, true) ?: error("Could not create output bitmap")
-    val paint = Paint().apply {
-        color = android.graphics.Color.BLACK
-        alpha = 255
-        style = Paint.Style.FILL
-        isAntiAlias = false
-    }
-    AndroidCanvas(flattened).drawRect(AndroidRect(left, top, right, bottom), paint)
+    val flattened = redactBitmapWithRust(source, left, top, right, bottom)
     val bytes = ByteArrayOutputStream().use { stream ->
         check(flattened.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "PNG encoding failed" }
         stream.toByteArray()
