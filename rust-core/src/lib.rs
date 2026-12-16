@@ -5,6 +5,9 @@
 //! responsibilities and are not yet implemented.
 
 mod image_redaction;
+mod redaction_policy;
+
+pub use redaction_policy::{redact_image_rgba8, RedactionLevel, RedactionType};
 
 pub use image_redaction::{
     fill_rgba8, pixelate_rgba8, ImageRedactionError, RedactionRegion, MAX_IMAGE_PIXELS,
