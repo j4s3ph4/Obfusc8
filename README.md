@@ -1,39 +1,54 @@
 # Obfusc8
 
-Obfusc8 is a privacy-first, local-first Android multimedia redaction project with a Rust processing core.
+**Obfusc8** is a local-first privacy and redaction project by f4lkN Studios, built around an Android application and a Rust processing core.
 
-## Current starter scope
-- Android app shell built with Kotlin and Jetpack Compose.
-- Local text redaction preview for email addresses and phone-like number sequences.
-- Separate Rust library containing a matching text-redaction core and a unit test.
-- Original input is not modified by the preview flow.
+> **Status: early development.** The current release is a text-redaction prototype, not a complete media-sanitization or anonymity product.
 
-## Planned modules (not yet implemented)
-- Image blur/pixelation and EXIF/metadata removal.
-- Audio section muting/obscuring and metadata removal.
-- Video region blur/pixelation, audio muting, and metadata removal.
-- PIN plus biometric app lock, encrypted private vault, export flows, batch processing, and theme preference.
+## Implemented today
 
-## Build the Android starter
-Requires Android Studio, JDK 17, and Android SDK 35.
+- Android application shell using Kotlin and Jetpack Compose.
+- On-device text preview for email addresses and phone-like sequences.
+- Standalone Rust text-redaction library.
+- Rust unit tests and Android/Rust CI workflows.
+- Original text remains unchanged by the preview operation.
 
-1. Open this folder in Android Studio.
-2. Allow Gradle sync to finish.
-3. Run the `app` configuration on an Android device or emulator.
+## Planned development
 
-## Test the Rust core
-Requires Rust and Cargo:
+- Image redaction: irreversible pixelation/blur export and metadata inspection/removal.
+- Audio redaction: mute or replace selected ranges and remove supported metadata.
+- Video redaction: track and redact selected regions across frames, mute ranges, and sanitize supported metadata.
+- Safe export pipeline with output re-open, verification, and clear warnings.
+- Encrypted local vault, biometric/PIN app lock, and batch workflows.
+- Shared processing contracts and cross-platform Rust bindings.
 
-```sh
-cd rust-core
-cargo test
-```
+Planned features are not available until implemented and tested.
 
-## Privacy and safety notes
-- This starter performs text substitutions only; it is not a complete secure-redaction system.
-- Regex matching can miss unusual formats or redact innocent number sequences. Review every preview.
-- A redaction is only safe to share after the redacted output is exported as a new file and verified. Do not assume covering text visually is irreversible.
-- No network upload or analytics code is included in this starter.
+## Build Android
+
+Requirements: Android Studio, JDK 17, Android SDK 35.
+
+1. Open the repository in Android Studio.
+2. Allow Gradle sync to complete.
+3. Run the app configuration on a device or emulator.
+
+## Test Rust core
+
+Requirements: stable Rust and Cargo.
+
+    cd rust-core
+    cargo test
+
+## Security and privacy
+
+- Processing is intended to remain on-device. The current starter contains no upload or analytics implementation.
+- Text matching is heuristic and can miss unusual formats or redact legitimate content. Inspect every result.
+- A preview is not a secure redaction. Never share the original source when sensitive information must be removed.
+- Do not rely on a visual overlay, crop, blur layer, or annotation as irreversible redaction. A secure export must remove the underlying content and be independently checked.
+- Metadata removal is not yet implemented.
+- The project does not claim to provide anonymity, forensic resistance, or guaranteed detection.
+
+See SECURITY.md for vulnerability reporting guidance.
 
 ## License
-GPL3 (see LICENSE).
+
+GPL-3.0-only. See LICENSE.
