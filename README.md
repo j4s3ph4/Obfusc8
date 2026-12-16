@@ -97,11 +97,11 @@ Never paste secret values into source files, workflow logs, issues, or pull requ
 1. Add the four Actions secrets above.
 2. Run **Actions → Obfusc8 CI → Run workflow** to build and verify a signed test APK; download the `obfusc8-release-apk-signed` artifact.
 3. Install and test that APK on real supported devices.
-4. After approving and merging the release code, create and push a version tag such as `v0.2.0` on the intended release commit. The workflow signs the APK, verifies its certificate, and attaches it to the GitHub Release.
+4. After approving and merging the release code, create and push a version tag such as `v0.1.0-beta.1` on the intended release commit. The workflow signs the APK, verifies its certificate, and attaches it to the GitHub Release.
 
 A manual workflow run uploads an artifact but does not publish a GitHub Release. A tag push publishes the release. The workflow fails if any signing secret is missing. The keystore is written only to the temporary GitHub runner and removed after signing.
 
-Current app version: **0.2.0** (version code 2).
+Beta version: **0.1.0-beta.1** (version code 3). This beta is a pre-release test build; it is not a stable release.
 ## Build Android
 
 Requirements: Android Studio, JDK 17, and Android SDK 35.
