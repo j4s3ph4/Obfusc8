@@ -549,17 +549,17 @@ private fun exportVerifiedPng(
     viewHeight: Int
 ): Uri {
     require(viewWidth > 0 && viewHeight > 0)
-    val regions = if (suggestions.isNotEmpty()) {
-        require(suggestions.size <= 100) { "Too many AI suggestions; review and rescan a smaller image" }
-        suggestions.map { android.graphics.Rect(it.bounds) }
-    } else {
-        val manual = selection ?: error("Select a region before exporting")
+    require(suggestions.size <= 100) { "Too many AI suggestions; review and rescan a smaller image" }
+    val regions = suggestions.map { android.graphics.Rect(it.bounds) }.toMutableList()
+    selection?.let { manual ->
         val left = (manual.left * source.width / viewWidth).toInt().coerceIn(0, source.width - 1)
         val top = (manual.top * source.height / viewHeight).toInt().coerceIn(0, source.height - 1)
         val right = ceil(manual.right * source.width / viewWidth).toInt().coerceIn(left + 1, source.width)
         val bottom = ceil(manual.bottom * source.height / viewHeight).toInt().coerceIn(top + 1, source.height)
-        listOf(android.graphics.Rect(left, top, right, bottom))
+        val manualRegion = android.graphics.Rect(left, top, right, bottom)
+        if (regions.none { it == manualRegion }) regions += manualRegion
     }
+    require(regions.isNotEmpty()) { "Select a region or run the AI scan before exporting" }
     require(regions.all { it.width() >= 2 && it.height() >= 2 }) { "Selection is too small" }
 
     val flattened = redactBitmapWithRust(source, regions)
