@@ -18,7 +18,7 @@
 ### Android application
 
 - Kotlin + Jetpack Compose interface.
-- Local text preview for email addresses and phone-like sequences.
+- Kotlin + Jetpack Compose interface with text redaction delegated through JNI to the Rust core (no silent Kotlin fallback).\n- Local text preview for email addresses and phone-like sequences, with a 1 MiB input limit.
 - Image import through Android's system document picker.
 - Bounded source-file reads (50 MiB maximum) and bounded image decoding (maximum 25 megapixels after sampling).
 - Manual drag-to-select rectangular redaction.
@@ -35,7 +35,7 @@
 - Basic, Enhanced, Strong, and Maximum image treatment presets.
 - Unit tests for redaction behavior, buffer validation, and invalid regions.
 
-The Rust image primitives are library functions; the current Android bitmap workflow does not yet call them through JNI.
+The Android text workflow calls the Rust core through a narrow JNI method. Rust image primitives remain library functions; the current Android bitmap workflow still performs image filling and saved-PNG verification in Kotlin. The JNI bridge is not yet used for image buffers.
 
 ## Security and privacy model
 
