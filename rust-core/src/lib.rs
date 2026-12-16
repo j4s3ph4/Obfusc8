@@ -7,7 +7,7 @@
 mod image_redaction;
 
 pub use image_redaction::{
-    pixelate_rgba8, ImageRedactionError, RedactionRegion, MAX_IMAGE_PIXELS,
+    fill_rgba8, pixelate_rgba8, ImageRedactionError, RedactionRegion, MAX_IMAGE_PIXELS,
 };
 
 use regex::Regex;
