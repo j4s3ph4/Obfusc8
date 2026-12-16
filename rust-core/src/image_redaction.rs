@@ -143,9 +143,101 @@ pub fn pixelate_rgba8(
     Ok(output)
 }
 
+
+/// Replaces every pixel in each selected rectangle with an opaque solid RGBA
+/// colour. The alpha channel is forced to 255, so transparent source pixels
+/// cannot reveal content beneath the redaction when composited.
+///
+/// Returns a new buffer and leaves the source untouched. This is a stronger
+/// visual redaction primitive than pixelation, but callers must still export
+/// a fresh flattened image, strip metadata, and verify the saved artifact.
+pub fn fill_rgba8(
+    input: &[u8],
+    image_width: u32,
+    image_height: u32,
+    regions: &[RedactionRegion],
+    mut colour: [u8; 4],
+) -> Result<Vec<u8>, ImageRedactionError> {
+    if image_width == 0 || image_height == 0 {
+        return Err(ImageRedactionError::EmptyImage);
+    }
+
+    let pixel_count = u64::from(image_width)
+        .checked_mul(u64::from(image_height))
+        .ok_or(ImageRedactionError::DimensionOverflow)?;
+    if pixel_count > MAX_IMAGE_PIXELS {
+        return Err(ImageRedactionError::ImageTooLarge);
+    }
+
+    let expected_len = usize::try_from(pixel_count)
+        .ok()
+        .and_then(|count| count.checked_mul(4))
+        .ok_or(ImageRedactionError::DimensionOverflow)?;
+    if input.len() != expected_len {
+        return Err(ImageRedactionError::BufferLengthMismatch);
+    }
+
+    for region in regions {
+        if region.width == 0 || region.height == 0 {
+            return Err(ImageRedactionError::EmptyRegion);
+        }
+        let right = region.x.checked_add(region.width)
+            .ok_or(ImageRedactionError::RegionOutOfBounds)?;
+        let bottom = region.y.checked_add(region.height)
+            .ok_or(ImageRedactionError::RegionOutOfBounds)?;
+        if right > image_width || bottom > image_height {
+            return Err(ImageRedactionError::RegionOutOfBounds);
+        }
+    }
+
+    colour[3] = 255;
+    let mut output = input.to_vec();
+    let stride = usize::try_from(image_width)
+        .map_err(|_| ImageRedactionError::DimensionOverflow)?;
+    for region in regions {
+        for y in region.y..(region.y + region.height) {
+            for x in region.x..(region.x + region.width) {
+                let offset = (y as usize * stride + x as usize) * 4;
+                output[offset..offset + 4].copy_from_slice(&colour);
+            }
+        }
+    }
+    Ok(output)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{pixelate_rgba8, ImageRedactionError, RedactionRegion};
+    use super::{fill_rgba8, pixelate_rgba8, ImageRedactionError, RedactionRegion};
+
+
+    #[test]
+    fn opaque_fill_overwrites_selected_pixels_and_forces_alpha() {
+        let input = vec![10, 20, 30, 0, 40, 50, 60, 128];
+        let result = fill_rgba8(
+            &input, 2, 1,
+            &[RedactionRegion { x: 0, y: 0, width: 1, height: 1 }],
+            [0, 0, 0, 0],
+        ).unwrap();
+        assert_eq!(&result[0..4], &[0, 0, 0, 255]);
+        assert_eq!(&result[4..8], &input[4..8]);
+        assert_eq!(input, vec![10, 20, 30, 0, 40, 50, 60, 128]);
+    }
+
+    #[test]
+    fn opaque_fill_rejects_invalid_regions_before_returning_output() {
+        let input = vec![9; 16];
+        assert_eq!(
+            fill_rgba8(
+                &input, 2, 2,
+                &[
+                    RedactionRegion { x: 0, y: 0, width: 1, height: 1 },
+                    RedactionRegion { x: 2, y: 0, width: 1, height: 1 },
+                ],
+                [0, 0, 0, 255],
+            ),
+            Err(ImageRedactionError::RegionOutOfBounds)
+        );
+    }
 
     #[test]
     fn pixelates_region_and_preserves_source() {
