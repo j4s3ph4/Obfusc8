@@ -323,7 +323,7 @@ private fun Obfusc8Screen() {
                                                 } finally { restored.fill(0) }
                                             }
                                             } finally {
-                                                credential.fill('\\u0000')
+                                                credential.fill('\u0000')
                                             }
                                         }
                                     }
