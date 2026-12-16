@@ -79,6 +79,9 @@ private fun Obfusc8Screen() {
     var imageViewSize by remember { mutableStateOf(IntSize.Zero) }
     var status by remember { mutableStateOf("Choose an image to begin.") }
     var isSaving by remember { mutableStateOf(false) }
+    var aiRegions by remember { mutableStateOf<List<AiDetectedRegion>>(emptyList()) }
+    var aiIndex by remember { mutableIntStateOf(0) }
+    var isAiScanning by remember { mutableStateOf(false) }
     var vaultItemId by remember { mutableStateOf(context.getSharedPreferences("obfusc8_vault_index", 0).getString("latest_item", null)) }
     var vaultDialog by remember { mutableStateOf(false) }
     var vaultMode by remember { mutableStateOf("store") }
@@ -103,7 +106,9 @@ private fun Obfusc8Screen() {
             result.onSuccess {
                 sourceBitmap = it
                 selection = null
-                status = "Image loaded. Drag over the sensitive area to select it."
+                aiRegions = emptyList()
+                aiIndex = 0
+                status = "Image loaded. Run the offline AI scan or select a region manually."
             }.onFailure {
                 sourceBitmap = null
                 selection = null
@@ -196,6 +201,18 @@ private fun Obfusc8Screen() {
                                 Image(bitmap.asImageBitmap(), "Image to redact", Modifier.fillMaxSize(),
                                     contentScale = ContentScale.FillBounds)
                                 Canvas(Modifier.fillMaxSize()) {
+                                    aiRegions.forEachIndexed { index, region ->
+                                        val left = region.bounds.left.toFloat() * size.width / bitmap.width
+                                        val top = region.bounds.top.toFloat() * size.height / bitmap.height
+                                        val right = region.bounds.right.toFloat() * size.width / bitmap.width
+                                        val bottom = region.bounds.bottom.toFloat() * size.height / bitmap.height
+                                        drawRect(
+                                            color = if (index == aiIndex) Color(0xFFFFD166) else Color(0xFF55C9B5),
+                                            topLeft = Offset(left, top),
+                                            size = androidx.compose.ui.geometry.Size(right - left, bottom - top),
+                                            style = Stroke(2.dp.toPx())
+                                        )
+                                    }
                                     selection?.let { rect ->
                                         drawRect(Color.Red.copy(alpha = 0.28f), rect.topLeft, rect.size)
                                         drawRect(Color.Red, rect.topLeft, rect.size, style = Stroke(3.dp.toPx()))
@@ -205,6 +222,65 @@ private fun Obfusc8Screen() {
                             Text(bitmap.width.toString() + " × " + bitmap.height + " px • Drag to mark the area",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = {
+                                        isAiScanning = true
+                                        status = "Scanning locally for text and faces…"
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.Default) {
+                                                runCatching { OnDeviceAiScanner.scan(bitmap) }
+                                            }
+                                            isAiScanning = false
+                                            result.onSuccess { regions ->
+                                                aiRegions = regions
+                                                aiIndex = 0
+                                                val first = regions.firstOrNull()
+                                                if (first != null && imageViewSize.width > 0 && imageViewSize.height > 0) {
+                                                    selection = Rect(
+                                                        first.bounds.left.toFloat() * imageViewSize.width / bitmap.width,
+                                                        first.bounds.top.toFloat() * imageViewSize.height / bitmap.height,
+                                                        first.bounds.right.toFloat() * imageViewSize.width / bitmap.width,
+                                                        first.bounds.bottom.toFloat() * imageViewSize.height / bitmap.height
+                                                    )
+                                                    status = "Found ${regions.size} candidate regions. Review each highlighted box before redacting."
+                                                } else {
+                                                    selection = null
+                                                    status = "No candidates detected. This does not prove the image contains no sensitive data."
+                                                }
+                                            }.onFailure {
+                                                status = "On-device AI scan failed: " + (it.message ?: "model unavailable")
+                                            }
+                                        }
+                                    },
+                                    enabled = !isAiScanning,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(if (isAiScanning) "Scanning…" else "Scan with AI") }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (aiRegions.isNotEmpty()) {
+                                            aiIndex = (aiIndex + 1) % aiRegions.size
+                                            val region = aiRegions[aiIndex]
+                                            selection = Rect(
+                                                region.bounds.left.toFloat() * imageViewSize.width / bitmap.width,
+                                                region.bounds.top.toFloat() * imageViewSize.height / bitmap.height,
+                                                region.bounds.right.toFloat() * imageViewSize.width / bitmap.width,
+                                                region.bounds.bottom.toFloat() * imageViewSize.height / bitmap.height
+                                            )
+                                            status = "Selected suggestion " + (aiIndex + 1) + "/" + aiRegions.size + ": " + region.category + ". Review before exporting."
+                                        }
+                                    },
+                                    enabled = aiRegions.isNotEmpty() && !isAiScanning,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(if (aiRegions.isEmpty()) "No suggestions" else "Next suggestion") }
+                            }
+                            if (aiRegions.isNotEmpty()) {
+                                Text(
+                                    "AI candidate " + (aiIndex + 1) + "/" + aiRegions.size + ": " + aiRegions[aiIndex].category + ". Suggestions can miss content or flag harmless content; inspect the full image.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedButton(onClick = { selection = null }, Modifier.weight(1f)) {
                                     Text("Clear selection")
