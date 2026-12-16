@@ -12,8 +12,17 @@ android {
         applicationId = "com.obfusc8.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 4
+        versionName = "0.2.0-beta.1"
+    }
+
+    buildTypes {
+        getByName("debug") {
+            // Keep test builds installable alongside the existing app so testing
+            // cannot overwrite or erase the user's current local recovery vault.
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+        }
     }
 
     buildFeatures {
@@ -38,6 +47,9 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.biometric:biometric:1.2.0-alpha05")
+    // Bundled ML Kit models: inference runs on-device without network access.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

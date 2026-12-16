@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Calm, geometric shield mark with a small pixel cut-out motif. -->
+    <path
+        android:fillColor="#91D9CB"
+        android:pathData="M54,13 L84,25 L82,53 C80,72 68,85 54,94 C40,85 28,72 26,53 L24,25 Z" />
+    <path
+        android:fillColor="#101A22"
+        android:pathData="M54,22 L76,31 L75,52 C73,67 64,77 54,84 C44,77 35,67 33,52 L32,31 Z" />
+    <path
+        android:fillColor="#B8A7FF"
+        android:pathData="M42,39 h10 v10 h-10 z M56,39 h10 v10 h-10 z M42,53 h10 v10 h-10 z" />
+    <path
+        android:fillColor="#91D9CB"
+        android:pathData="M56,53 h10 v10 h-10 z M49,67 h10 v7 h-10 z" />
+</vector>
