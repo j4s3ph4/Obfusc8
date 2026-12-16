@@ -12,8 +12,17 @@ android {
         applicationId = "com.obfusc8.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.0-beta.1"
+        versionCode = 4
+        versionName = "0.2.0-beta.1"
+    }
+
+    buildTypes {
+        getByName("debug") {
+            // Keep test builds installable alongside the existing app so testing
+            // cannot overwrite or erase the user's current local recovery vault.
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+        }
     }
 
     buildFeatures {
