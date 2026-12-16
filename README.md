@@ -35,7 +35,7 @@
 - Basic, Enhanced, Strong, and Maximum image treatment presets.
 - Unit tests for redaction behavior, buffer validation, and invalid regions.
 
-The Android text workflow calls the Rust core through a narrow JNI method. Rust image primitives remain library functions; the current Android bitmap workflow still performs image filling and saved-PNG verification in Kotlin. The JNI bridge is not yet used for image buffers.
+The Android text and opaque image-fill workflows call the Rust core through a narrow JNI boundary. Kotlin owns image selection, bitmap conversion, PNG export, and saved-file verification; Rust validates and processes the bounded RGBA8 buffer. The Android workflow caps decoded images at 25 megapixels. Temporary Kotlin and Rust buffers are cleared on a best-effort basis; this is not guaranteed memory erasure.
 
 ## Security and privacy model
 
@@ -65,11 +65,10 @@ These controls reduce common exposure paths; they do not protect against a roote
 ## Roadmap
 
 1. Complete and review the current Android security and export workflow.
-2. Extend the JNI boundary to bounded image buffers and test Kotlin/Rust output parity.
-3. Add robust image format handling, metadata inspection/removal, and stronger saved-artifact verification.
-4. Design an encrypted local vault using vetted platform-backed key management.
-5. Explore audio and video redaction with clear preview, export, and verification boundaries.
-6. Expand to desktop platforms after the security model and shared core stabilize.
+2. Add robust image format handling, metadata inspection/removal, and stronger saved-artifact verification.
+3. Design an encrypted local vault using vetted platform-backed key management.
+4. Explore audio and video redaction with clear preview, export, and verification boundaries.
+5. Expand to desktop platforms after the security model and shared core stabilize.
 
 ## Build Android
 
