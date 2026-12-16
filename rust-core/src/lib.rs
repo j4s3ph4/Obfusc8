@@ -1,7 +1,14 @@
 //! Obfusc8 processing core.
 //!
-//! This crate performs deterministic text substitutions only. It does not
-//! sanitize media files or guarantee that a document is safe to disclose.
+//! Text substitutions and bounded RGBA raster primitives are provided here.
+//! File decoding, metadata removal, and verified media export are separate
+//! responsibilities and are not yet implemented.
+
+mod image_redaction;
+
+pub use image_redaction::{
+    pixelate_rgba8, ImageRedactionError, RedactionRegion, MAX_IMAGE_PIXELS,
+};
 
 use regex::Regex;
 use std::error::Error;
@@ -38,15 +45,13 @@ fn email_regex() -> Result<&'static Regex, RedactionError> {
 fn phone_regex() -> Result<&'static Regex, RedactionError> {
     PHONE_RE
         .get_or_init(|| {
-            // Rust's regex crate does not support look-around. Capture the
-            // surrounding punctuation explicitly and preserve it on replace.
             Regex::new(r"(^|[^[:alnum:]_])(\+?[0-9][0-9 .()\-]{6,}[0-9])($|[^[:alnum:]_])")
         })
         .as_ref()
         .map_err(|error| RedactionError::InvalidPhonePattern(error.clone()))
 }
 
-/// Redact email addresses and phone-like sequences from a text string.
+/// Redact email addresses and phone-like sequences from text.
 ///
 /// Returns a new String and never mutates the caller's input. Matching is
 /// heuristic: review the result before sharing it.
