@@ -1,51 +1,57 @@
 package com.obfusc8.app
 
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
+import android.graphics.Rect as AndroidRect
+import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+
+private const val MAX_DECODED_PIXELS = 25_000_000L
 
 private val Obfusc8Colors = darkColorScheme(
-    primary = Color(0xFFB8A7FF),
-    onPrimary = Color(0xFF171321),
-    secondary = Color(0xFF91D9CB),
-    background = Color(0xFF090A0F),
-    surface = Color(0xFF141620),
-    surfaceVariant = Color(0xFF202331),
-    onSurface = Color(0xFFE9EAF2),
-    onSurfaceVariant = Color(0xFFB5B8C8)
+    primary = Color(0xFFB8A7FF), onPrimary = Color(0xFF171321),
+    secondary = Color(0xFF91D9CB), background = Color(0xFF090A0F),
+    surface = Color(0xFF141620), surfaceVariant = Color(0xFF202331),
+    onSurface = Color(0xFFE9EAF2), onSurfaceVariant = Color(0xFFB5B8C8)
 )
 
 class MainActivity : ComponentActivity() {
@@ -56,159 +62,261 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun Obfusc8Screen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
     var hideEmails by remember { mutableStateOf(true) }
     var hidePhones by remember { mutableStateOf(true) }
+    var sourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var selection by remember { mutableStateOf<Rect?>(null) }
+    var imageViewSize by remember { mutableStateOf(IntSize.Zero) }
+    var status by remember { mutableStateOf("Choose an image to begin.") }
+    var isSaving by remember { mutableStateOf(false) }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            status = "Opening image locally…"
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("Cannot read selected image")
+                    decodeBoundedImage(bytes)
+                }
+            }
+            result.onSuccess {
+                sourceBitmap = it
+                selection = null
+                status = "Image loaded. Drag over the sensitive area to select it."
+            }.onFailure {
+                sourceBitmap = null
+                selection = null
+                status = "Could not open image. Use a valid PNG, JPEG or WebP within the processing limit."
+            }
+        }
+    }
 
     MaterialTheme(colorScheme = Obfusc8Colors) {
         Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
             Column(
-                modifier = Modifier
-                    .padding(padding)
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        "OBFUSC8  /  PRIVACY WORKSPACE",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "Your data.\nYour control.",
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "Local-first tools for removing sensitive details before you share.",
+                    Text("OBFUSC8  /  PRIVACY WORKSPACE", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text("Your data.\nYour control.", style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold)
+                    Text("Local-first tools for removing sensitive details before you share.",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("●", color = MaterialTheme.colorScheme.secondary)
-                            Text("ON-DEVICE PREVIEW", style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-                        }
-                        Text(
-                            "Text redaction",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            "Find common email addresses and phone-number patterns. Matching is heuristic; inspect the result.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedTextField(
-                            value = input,
-                            onValueChange = {
-                                input = it
-                                output = ""
-                            },
-                            label = { Text("Source text") },
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("TEXT REDACTION", color = MaterialTheme.colorScheme.secondary,
+                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        OutlinedTextField(input, { input = it; output = "" }, label = { Text("Source text") },
                             placeholder = { Text("Paste text containing sensitive details…") },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp),
-                            minLines = 5
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(modifier = Modifier.weight(1f)) {
-                                Checkbox(checked = hideEmails, onCheckedChange = { hideEmails = it })
-                                Text("Emails", modifier = Modifier.padding(top = 12.dp))
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 130.dp), minLines = 4)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.weight(1f)) {
+                                Checkbox(hideEmails, { hideEmails = it })
+                                Text("Emails", Modifier.padding(top = 12.dp))
                             }
-                            Row(modifier = Modifier.weight(1f)) {
-                                Checkbox(checked = hidePhones, onCheckedChange = { hidePhones = it })
-                                Text("Phone numbers", modifier = Modifier.padding(top = 12.dp))
+                            Row(Modifier.weight(1f)) {
+                                Checkbox(hidePhones, { hidePhones = it })
+                                Text("Phone numbers", Modifier.padding(top = 12.dp))
                             }
                         }
-                        Button(
-                            onClick = {
-                                output = TextRedactor.redact(input, hideEmails, hidePhones)
-                            },
+                        Button(onClick = { output = TextRedactor.redact(input, hideEmails, hidePhones) },
                             enabled = input.isNotBlank() && (hideEmails || hidePhones),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) {
+                            modifier = Modifier.fillMaxWidth()) {
                             Text("Generate redacted preview", fontWeight = FontWeight.Bold)
                         }
-                    }
-                }
-
-                if (output.isNotEmpty()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                "REDACTED PREVIEW",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.secondary,
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (output.isNotEmpty()) {
                             Text(output, style = MaterialTheme.typography.bodyLarge)
-                            OutlinedButton(onClick = { output = "" }) {
-                                Text("Clear preview")
-                            }
+                            OutlinedButton(onClick = { output = "" }) { Text("Clear preview") }
                         }
                     }
                 }
 
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text("IN DEVELOPMENT", color = MaterialTheme.colorScheme.primary,
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("IMAGE REDACTION", color = MaterialTheme.colorScheme.secondary,
                             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        Text("Image raster redaction", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "The Rust core now includes bounded RGBA pixelation primitives. Image file import, metadata removal and verified export are not yet connected.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        Text("Select a region. Replace it with solid black.",
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        OutlinedButton(onClick = { imagePicker.launch("image/*") },
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(if (sourceBitmap == null) "Import image" else "Choose another image")
+                        }
+                        sourceBitmap?.let { bitmap ->
+                            Box(
+                                Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat())
+                                    .clipToBounds().background(Color.Black)
+                                    .onSizeChanged { imageViewSize = it }
+                                    .pointerInput(bitmap, imageViewSize) {
+                                        detectDragGestures(
+                                            onDragStart = { p -> selection = Rect(p.x, p.y, p.x, p.y) },
+                                            onDrag = { change, _ ->
+                                                change.consume()
+                                                val start = selection ?: return@detectDragGestures
+                                                val x = change.position.x.coerceIn(0f, size.width.toFloat())
+                                                val y = change.position.y.coerceIn(0f, size.height.toFloat())
+                                                selection = Rect(min(start.left, x), min(start.top, y),
+                                                    max(start.left, x), max(start.top, y))
+                                            }
+                                        )
+                                    }
+                            ) {
+                                Image(bitmap.asImageBitmap(), "Image to redact", Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.FillBounds)
+                                Canvas(Modifier.fillMaxSize()) {
+                                    selection?.let { rect ->
+                                        drawRect(Color.Red.copy(alpha = 0.28f), rect.topLeft, rect.size)
+                                        drawRect(Color.Red, rect.topLeft, rect.size, style = Stroke(3.dp.toPx()))
+                                    }
+                                }
+                            }
+                            Text(bitmap.width.toString() + " × " + bitmap.height + " px • Drag to mark the area",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(onClick = { selection = null }, Modifier.weight(1f)) {
+                                    Text("Clear selection")
+                                }
+                                Button(
+                                    onClick = {
+                                        val selected = selection
+                                        if (selected == null || imageViewSize.width <= 0 || imageViewSize.height <= 0) {
+                                            status = "Select a region before exporting."
+                                        } else {
+                                            isSaving = true
+                                            status = "Redacting, exporting and verifying…"
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        exportVerifiedPng(context, bitmap, selected,
+                                                            imageViewSize.width, imageViewSize.height)
+                                                    }
+                                                }
+                                                isSaving = false
+                                                status = if (result.isSuccess)
+                                                    "Verified PNG saved to Pictures/Obfusc8."
+                                                else "Export or verification failed. Output was not accepted."
+                                            }
+                                        }
+                                    },
+                                    enabled = !isSaving && selection != null,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(if (isSaving) "Working…" else "Redact & export") }
+                            }
+                        }
+                        Text(status, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    "Created by f4lkN Studios  •  Privacy by design",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    "A preview is not proof of secure redaction. Never distribute the original when sensitive content must be removed.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("EXPORT SAFETY", color = MaterialTheme.colorScheme.secondary,
+                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text("A new flattened PNG is created, reopened, and every pixel in the selected rectangle is checked for opaque black. Decoding and re-encoding drops source-file metadata. The original is not modified or deleted.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("Created by f4lkN Studios  •  Privacy by design",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Verification covers the selected rectangle only. Review the image and ensure every sensitive detail was selected before sharing.",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+}
+
+private fun decodeBoundedImage(bytes: ByteArray): Bitmap {
+    require(bytes.isNotEmpty()) { "Empty image" }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Unsupported image" }
+    require(bounds.outWidth.toLong() * bounds.outHeight.toLong() <= 200_000_000L) {
+        "Source image exceeds hard pixel limit"
+    }
+    var sample = 1
+    while (ceil(bounds.outWidth.toDouble() / sample) *
+        ceil(bounds.outHeight.toDouble() / sample) > MAX_DECODED_PIXELS) sample *= 2
+    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+        BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }) ?: error("Image decoder returned no bitmap")
+    require(decoded.width.toLong() * decoded.height.toLong() <= MAX_DECODED_PIXELS)
+    return decoded.copy(Bitmap.Config.ARGB_8888, false) ?: error("Could not create processing bitmap")
+}
+
+private fun exportVerifiedPng(
+    context: android.content.Context,
+    source: Bitmap,
+    selection: Rect,
+    viewWidth: Int,
+    viewHeight: Int
+): Uri {
+    require(viewWidth > 0 && viewHeight > 0)
+    val left = (selection.left * source.width / viewWidth).toInt().coerceIn(0, source.width - 1)
+    val top = (selection.top * source.height / viewHeight).toInt().coerceIn(0, source.height - 1)
+    val right = ceil(selection.right * source.width / viewWidth).toInt().coerceIn(left + 1, source.width)
+    val bottom = ceil(selection.bottom * source.height / viewHeight).toInt().coerceIn(top + 1, source.height)
+    require(right - left >= 2 && bottom - top >= 2) { "Selection is too small" }
+
+    val flattened = source.copy(Bitmap.Config.ARGB_8888, true) ?: error("Could not create output bitmap")
+    val paint = Paint().apply {
+        color = android.graphics.Color.BLACK
+        alpha = 255
+        style = Paint.Style.FILL
+        isAntiAlias = false
+    }
+    AndroidCanvas(flattened).drawRect(AndroidRect(left, top, right, bottom), paint)
+    val bytes = ByteArrayOutputStream().use { stream ->
+        check(flattened.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "PNG encoding failed" }
+        stream.toByteArray()
+    }
+    check(bytes.isNotEmpty())
+
+    val values = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME, "obfusc8-redacted-" + System.currentTimeMillis() + ".png")
+        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Obfusc8")
+    }
+    val resolver = context.contentResolver
+    val outputUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        ?: error("Could not create output file")
+    try {
+        resolver.openOutputStream(outputUri, "w")?.use { it.write(bytes) }
+            ?: error("Could not write output file")
+        val reopened = resolver.openInputStream(outputUri)?.use { BitmapFactory.decodeStream(it) }
+            ?: error("Could not reopen exported PNG")
+        check(reopened.width == flattened.width && reopened.height == flattened.height) {
+            "Export dimensions changed"
+        }
+        for (y in top until bottom) for (x in left until right) {
+            check(reopened.getPixel(x, y) == android.graphics.Color.BLACK) {
+                "Saved redaction verification failed"
+            }
+        }
+        reopened.recycle()
+        flattened.recycle()
+        outputUri
+    } catch (failure: Throwable) {
+        resolver.delete(outputUri, null, null)
+        flattened.recycle()
+        throw failure
     }
 }
