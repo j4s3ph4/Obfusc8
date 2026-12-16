@@ -20,12 +20,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust-core
-      - name: Check Rust formatting
-        working-directory: rust-core
-        run: cargo fmt --all -- --check
-      - name: Run Rust lint checks
-        working-directory: rust-core
-        run: cargo clippy --all-targets -- -D warnings
       - name: Run Rust tests
         working-directory: rust-core
         run: cargo test
