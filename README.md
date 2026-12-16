@@ -9,7 +9,10 @@
 - Android application shell using Kotlin and Jetpack Compose.
 - On-device text preview for email addresses and phone-like sequences.
 - Image picker import using Android's document picker; no broad storage permission is requested.
-- Bounded image decoding (maximum 25 megapixels after sampling).
+- Bounded source-file reads (50 MiB maximum) and bounded image decoding (maximum 25 megapixels after sampling).
+- Screenshot and non-secure display-capture blocking on the main workspace.
+- Android backup/device-transfer exclusion and cleartext network traffic disabled; no Internet permission is declared.
+- Weekly Dependabot checks for Gradle, Cargo, and GitHub Actions dependencies.
 - Drag-to-select rectangular image redaction.
 - Opaque black replacement on a newly flattened bitmap; the source bitmap is not modified.
 - Fresh PNG export to Pictures/Obfusc8.
@@ -48,6 +51,9 @@ Requirements: stable Rust and Cargo.
 
 - Processing is local-first. The current app does not upload images or text.
 - The app uses the Android document picker rather than requesting broad storage access.
+- The main workspace blocks ordinary screenshots and non-secure display capture; this does not defend against a compromised or rooted device.
+- Backup/device-transfer extraction is disabled, cleartext traffic is blocked, and the app currently declares no Internet permission.
+- Imported source files are capped at 50 MiB before decoding; decoded image dimensions are independently bounded.
 - Image import is bounded to reduce memory-exhaustion risk. Extremely large images are rejected or sampled down before editing.
 - Text matching is heuristic and can miss unusual formats or redact legitimate content. Inspect every result.
 - A preview is not a secure redaction. Never share the original source when sensitive information must be removed.
