@@ -252,19 +252,30 @@ private fun Obfusc8Screen() {
     }
 }
 
-private fun readBounded(input: java.io.InputStream): ByteArray {
-    val output = ByteArrayOutputStream()
-    val buffer = ByteArray(16 * 1024)
-    var total = 0
-    while (true) {
-        val count = input.read(buffer)
-        if (count < 0) break
-        total += count
-        require(total <= MAX_SOURCE_BYTES) { "Source file exceeds the 50 MiB import limit" }
-        output.write(buffer, 0, count)
+private class WipingByteArrayOutputStream : ByteArrayOutputStream() {
+    fun wipe() {
+        buf.fill(0)
+        reset()
     }
-    buffer.fill(0)
-    return output.toByteArray()
+}
+
+private fun readBounded(input: java.io.InputStream): ByteArray {
+    val output = WipingByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    return try {
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= MAX_SOURCE_BYTES) { "Source file exceeds the 50 MiB import limit" }
+            output.write(buffer, 0, count)
+        }
+        output.toByteArray()
+    } finally {
+        buffer.fill(0)
+        output.wipe()
+    }
 }
 
 private fun decodeBoundedImage(bytes: ByteArray): Bitmap {
