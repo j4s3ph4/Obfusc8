@@ -296,18 +296,18 @@ private fun Obfusc8Screen() {
                                             scope.launch {
                                                 val result = withContext(Dispatchers.IO) {
                                                     runCatching {
-                                                        exportVerifiedPng(context, bitmap, selected,
+                                                        exportVerifiedPng(context, bitmap, selected, aiRegions,
                                                             imageViewSize.width, imageViewSize.height)
                                                     }
                                                 }
                                                 isSaving = false
                                                 status = if (result.isSuccess)
-                                                    "Verified PNG saved to Pictures/Obfusc8."
+                                                    "Verified PNG saved to Pictures/Obfusc8. All selected candidate regions were checked."
                                                 else "Export or verification failed. Output was not accepted."
                                             }
                                         }
                                     },
-                                    enabled = !isSaving && selection != null,
+                                    enabled = !isSaving && (selection != null || aiRegions.isNotEmpty()),
                                     modifier = Modifier.weight(1f)
                                 ) { Text(if (isSaving) "Working…" else "Redact & export") }
                             }
@@ -489,16 +489,20 @@ private fun decodeBoundedImage(bytes: ByteArray): Bitmap {
 
 private fun redactBitmapWithRust(
     source: Bitmap,
-    left: Int,
-    top: Int,
-    right: Int,
-    bottom: Int
+    regions: List<android.graphics.Rect>
 ): Bitmap {
     val pixelCount = source.width.toLong() * source.height.toLong()
     require(pixelCount in 1..25_000_000L) { "Image exceeds the native processing limit" }
+    require(regions.isNotEmpty() && regions.size <= 100) { "Select between 1 and 100 regions" }
+    regions.forEach { region ->
+        require(region.left >= 0 && region.top >= 0 &&
+            region.right <= source.width && region.bottom <= source.height &&
+            region.width() >= 2 && region.height() >= 2) { "AI region is outside image bounds" }
+    }
+
     val argb = IntArray(pixelCount.toInt())
     val rgba = ByteArray(pixelCount.toInt() * 4)
-    var output: ByteArray? = null
+    var working = rgba
     try {
         source.getPixels(argb, 0, source.width, 0, 0, source.width, source.height)
         for (i in argb.indices) {
@@ -509,16 +513,21 @@ private fun redactBitmapWithRust(
             rgba[offset + 2] = color.toByte()
             rgba[offset + 3] = (color ushr 24).toByte()
         }
-        output = NativeRedactor.fillBlackRgba8Native(
-            rgba, source.width, source.height, left, top, right - left, bottom - top
-        )
-        check(output.size == rgba.size) { "Native image output length mismatch" }
+        for (region in regions) {
+            val next = NativeRedactor.fillBlackRgba8Native(
+                working, source.width, source.height,
+                region.left, region.top, region.width(), region.height()
+            )
+            check(next.size == rgba.size) { "Native image output length mismatch" }
+            working.fill(0)
+            working = next
+        }
         for (i in argb.indices) {
             val offset = i * 4
-            val r = output[offset].toInt() and 0xFF
-            val g = output[offset + 1].toInt() and 0xFF
-            val b = output[offset + 2].toInt() and 0xFF
-            val a = output[offset + 3].toInt() and 0xFF
+            val r = working[offset].toInt() and 0xFF
+            val g = working[offset + 1].toInt() and 0xFF
+            val b = working[offset + 2].toInt() and 0xFF
+            val a = working[offset + 3].toInt() and 0xFF
             argb[i] = android.graphics.Color.argb(a, r, g, b)
         }
         return Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888).apply {
@@ -526,8 +535,8 @@ private fun redactBitmapWithRust(
         }
     } finally {
         argb.fill(0)
-        rgba.fill(0)
-        output?.fill(0)
+        working.fill(0)
+        if (working !== rgba) rgba.fill(0)
     }
 }
 
@@ -535,17 +544,24 @@ private fun exportVerifiedPng(
     context: android.content.Context,
     source: Bitmap,
     selection: Rect,
+    suggestions: List<AiDetectedRegion>,
     viewWidth: Int,
     viewHeight: Int
 ): Uri {
     require(viewWidth > 0 && viewHeight > 0)
-    val left = (selection.left * source.width / viewWidth).toInt().coerceIn(0, source.width - 1)
-    val top = (selection.top * source.height / viewHeight).toInt().coerceIn(0, source.height - 1)
-    val right = ceil(selection.right * source.width / viewWidth).toInt().coerceIn(left + 1, source.width)
-    val bottom = ceil(selection.bottom * source.height / viewHeight).toInt().coerceIn(top + 1, source.height)
-    require(right - left >= 2 && bottom - top >= 2) { "Selection is too small" }
+    val regions = if (suggestions.isNotEmpty()) {
+        require(suggestions.size <= 100) { "Too many AI suggestions; review and rescan a smaller image" }
+        suggestions.map { android.graphics.Rect(it.bounds) }
+    } else {
+        val left = (selection.left * source.width / viewWidth).toInt().coerceIn(0, source.width - 1)
+        val top = (selection.top * source.height / viewHeight).toInt().coerceIn(0, source.height - 1)
+        val right = ceil(selection.right * source.width / viewWidth).toInt().coerceIn(left + 1, source.width)
+        val bottom = ceil(selection.bottom * source.height / viewHeight).toInt().coerceIn(top + 1, source.height)
+        listOf(android.graphics.Rect(left, top, right, bottom))
+    }
+    require(regions.all { it.width() >= 2 && it.height() >= 2 }) { "Selection is too small" }
 
-    val flattened = redactBitmapWithRust(source, left, top, right, bottom)
+    val flattened = redactBitmapWithRust(source, regions)
     val bytes = ByteArrayOutputStream().use { stream ->
         check(flattened.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "PNG encoding failed" }
         stream.toByteArray()
@@ -568,28 +584,32 @@ private fun exportVerifiedPng(
             ?: error("Could not write output file")
         val reopened = resolver.openInputStream(outputUri)?.use { BitmapFactory.decodeStream(it) }
             ?: error("Could not reopen exported PNG")
-        check(reopened.width == flattened.width && reopened.height == flattened.height) {
-            "Export dimensions changed"
-        }
-        for (y in top until bottom) for (x in left until right) {
-            check(reopened.getPixel(x, y) == android.graphics.Color.BLACK) {
-                "Saved redaction verification failed"
+        try {
+            check(reopened.width == flattened.width && reopened.height == flattened.height) {
+                "Export dimensions changed"
             }
+            for (region in regions) {
+                for (y in region.top until region.bottom) for (x in region.left until region.right) {
+                    check(reopened.getPixel(x, y) == android.graphics.Color.BLACK) {
+                        "Saved redaction verification failed"
+                    }
+                }
+            }
+        } finally {
+            reopened.recycle()
         }
-        reopened.recycle()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
             check(resolver.update(outputUri, publish, null, null) == 1) {
                 "Could not publish verified export"
             }
         }
-        flattened.recycle()
         outputUri
     } catch (failure: Throwable) {
         resolver.delete(outputUri, null, null)
-        flattened.recycle()
         throw failure
     } finally {
+        flattened.recycle()
         bytes.fill(0)
     }
 }
