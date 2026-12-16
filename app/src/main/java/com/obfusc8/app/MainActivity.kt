@@ -142,7 +142,7 @@ private fun Obfusc8Screen() {
                                 Text("Phone numbers", Modifier.padding(top = 12.dp))
                             }
                         }
-                        Button(onClick = { output = TextRedactor.redact(input, hideEmails, hidePhones) },
+                        Button(onClick = {\n                            runCatching { TextRedactor.redact(input, hideEmails, hidePhones) }\n                                .onSuccess { output = it; status = "Text redaction completed locally by the Rust engine." }\n                                .onFailure { output = ""; status = "Native text redaction failed. Rebuild or reinstall the app; no fallback engine was used." }\n                        },
                             enabled = input.isNotBlank() && (hideEmails || hidePhones),
                             modifier = Modifier.fillMaxWidth()) {
                             Text("Generate redacted preview", fontWeight = FontWeight.Bold)
