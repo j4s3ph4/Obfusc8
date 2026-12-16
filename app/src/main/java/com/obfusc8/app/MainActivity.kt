@@ -9,6 +9,8 @@ import android.graphics.Rect as AndroidRect
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.os.Build
+import android.view.WindowManager
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -46,6 +48,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 private const val MAX_DECODED_PIXELS = 25_000_000L
+private const val MAX_SOURCE_BYTES = 50 * 1024 * 1024
 
 private val Obfusc8Colors = darkColorScheme(
     primary = Color(0xFFB8A7FF), onPrimary = Color(0xFF171321),
@@ -57,6 +60,8 @@ private val Obfusc8Colors = darkColorScheme(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Block ordinary screenshots and non-secure display capture of workspace content.
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         setContent { Obfusc8Screen() }
     }
 }
@@ -81,9 +86,13 @@ private fun Obfusc8Screen() {
             status = "Opening image locally…"
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { readBounded(it) }
                         ?: error("Cannot read selected image")
-                    decodeBoundedImage(bytes)
+                    try {
+                        decodeBoundedImage(bytes)
+                    } finally {
+                        bytes.fill(0)
+                    }
                 }
             }
             result.onSuccess {
@@ -243,6 +252,21 @@ private fun Obfusc8Screen() {
     }
 }
 
+private fun readBounded(input: java.io.InputStream): ByteArray {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    var total = 0
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        total += count
+        require(total <= MAX_SOURCE_BYTES) { "Source file exceeds the 50 MiB import limit" }
+        output.write(buffer, 0, count)
+    }
+    buffer.fill(0)
+    return output.toByteArray()
+}
+
 private fun decodeBoundedImage(bytes: ByteArray): Bitmap {
     require(bytes.isNotEmpty()) { "Empty image" }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -292,9 +316,12 @@ private fun exportVerifiedPng(
     check(bytes.isNotEmpty())
 
     val values = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, "obfusc8-redacted-" + System.currentTimeMillis() + ".png")
+        put(MediaStore.Images.Media.DISPLAY_NAME, "obfusc8-redacted-" + java.util.UUID.randomUUID() + ".png")
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
         put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Obfusc8")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
     }
     val resolver = context.contentResolver
     val outputUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
@@ -313,6 +340,12 @@ private fun exportVerifiedPng(
             }
         }
         reopened.recycle()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+            check(resolver.update(outputUri, publish, null, null) == 1) {
+                "Could not publish verified export"
+            }
+        }
         flattened.recycle()
         outputUri
     } catch (failure: Throwable) {
