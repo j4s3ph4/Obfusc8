@@ -26,6 +26,7 @@
 - New PNG export to Pictures/Obfusc8.
 - Reopen-and-check of the saved PNG: dimensions are checked and every pixel in the selected region must be opaque black before success is reported.
 - Screenshot and non-secure display-capture blocking on the main workspace.
+- PIN-protected local recovery vault for an encrypted copy of the untouched image original, using an Android Keystore HMAC key to derive an AES-256-GCM key; recovery restores the original into the workspace and does not undo a redacted export.
 - Android backup/device-transfer exclusion and cleartext network traffic disabled. The app currently declares no Internet permission.
 
 ### Rust processing core
@@ -59,14 +60,14 @@ These controls reduce common exposure paths; they do not protect against a roote
 - The original source file is intentionally left untouched. Users must manage originals separately.
 - Byte-array clearing is best effort and does not guarantee memory erasure.
 - Pixelation is visual obfuscation and may reveal information; opaque replacement is preferred for sensitive image regions.
-- Audio redaction, video redaction, EXIF/container metadata tools, biometric authentication, encrypted vault storage, and secure deletion are not implemented.
+- Audio redaction, video redaction, EXIF/container metadata tools, biometric authentication, and secure deletion are not implemented. The recovery vault currently stores one latest image item in app-private no-backup storage; it is an early implementation, not an audited password-vault product.
 - No anonymity, forensic resistance, or guaranteed secure erasure is claimed.
 
 ## Roadmap
 
 1. Complete and review the current Android security and export workflow.
 2. Add robust image format handling, metadata inspection/removal, and stronger saved-artifact verification.
-3. Design an encrypted local vault using vetted platform-backed key management.
+3. Expand the recovery vault with item management, recovery-file validation, and dedicated security tests.
 4. Explore audio and video redaction with clear preview, export, and verification boundaries.
 5. Expand to desktop platforms after the security model and shared core stabilize.
 
