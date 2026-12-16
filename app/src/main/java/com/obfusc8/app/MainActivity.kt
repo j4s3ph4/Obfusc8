@@ -82,7 +82,8 @@ private fun Obfusc8Screen() {
     var vaultItemId by remember { mutableStateOf(context.getSharedPreferences("obfusc8_vault_index", 0).getString("latest_item", null)) }
     var vaultDialog by remember { mutableStateOf(false) }
     var vaultMode by remember { mutableStateOf("store") }
-    var vaultPin by remember { mutableStateOf("") }
+    var vaultCredential by remember { mutableStateOf("") }
+    var vaultCredentialMode by remember { mutableStateOf("PIN") }
     var vaultBusy by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -243,16 +244,16 @@ private fun Obfusc8Screen() {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("PIN-PROTECTED RECOVERY VAULT", color = MaterialTheme.colorScheme.secondary,
+                        Text("ENCRYPTED RECOVERY VAULT", color = MaterialTheme.colorScheme.secondary,
                             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         Text("Keep an encrypted copy of the untouched original. Restoring returns it to this workspace; it never reverses a permanently redacted export.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = { vaultMode = "store"; vaultPin = ""; vaultDialog = true },
+                        Button(onClick = { vaultMode = "store"; vaultCredential = ""; vaultCredentialMode = "PIN"; vaultDialog = true },
                             enabled = sourceBitmap != null && !vaultBusy, modifier = Modifier.fillMaxWidth()) {
                             Text("Save original to encrypted vault")
                         }
-                        OutlinedButton(onClick = { vaultMode = "restore"; vaultPin = ""; vaultDialog = true },
+                        OutlinedButton(onClick = { vaultMode = "restore"; vaultCredential = ""; vaultCredentialMode = context.getSharedPreferences("obfusc8_vault_index", 0).getString("credential_mode", "PIN") ?: "PIN"; vaultDialog = true },
                             enabled = vaultItemId != null && !vaultBusy, modifier = Modifier.fillMaxWidth()) {
                             Text("Unlock & restore original")
                         }
@@ -264,26 +265,36 @@ private fun Obfusc8Screen() {
 
                 if (vaultDialog) {
                     AlertDialog(
-                        onDismissRequest = { if (!vaultBusy) { vaultDialog = false; vaultPin = "" } },
+                        onDismissRequest = { if (!vaultBusy) { vaultDialog = false; vaultCredential = "" } },
                         title = { Text(if (vaultMode == "store") "Protect original" else "Unlock recovery copy") },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Enter your 6–12 digit PIN. Keep it safe: losing access to the PIN can make this recovery copy unrecoverable.")
+                                Text("Choose a 6–12 digit PIN or a strong passphrase of 16–128 characters. The credential cannot be reset; keep it somewhere safe.")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(selected = vaultCredentialMode == "PIN", onClick = { vaultCredentialMode = "PIN"; vaultCredential = "" }, label = { Text("PIN") })
+                                    FilterChip(selected = vaultCredentialMode == "PASSPHRASE", onClick = { vaultCredentialMode = "PASSPHRASE"; vaultCredential = "" }, label = { Text("Passphrase") })
+                                }
                                 OutlinedTextField(
-                                    value = vaultPin,
-                                    onValueChange = { value -> if (value.length <= 12 && value.all(Char::isDigit)) vaultPin = value },
-                                    label = { Text("Vault PIN") },
+                                    value = vaultCredential,
+                                    onValueChange = { value ->
+                                        val valid = if (vaultCredentialMode == "PIN") value.length <= 12 && value.all(Char::isDigit) else value.length <= 128 && value.none(Char::isISOControl)
+                                        if (valid) vaultCredential = value
+                                    },
+                                    label = { Text(if (vaultCredentialMode == "PIN") "Vault PIN" else "Vault passphrase") },
                                     singleLine = true,
                                     visualTransformation = PasswordVisualTransformation(),
-                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (vaultCredentialMode == "PIN") KeyboardType.NumberPassword else KeyboardType.Password),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         },
                         confirmButton = {
-                            TextButton(enabled = vaultPin.length in 6..12 && !vaultBusy, onClick = {
-                                val pin = vaultPin.toCharArray()
-                                vaultPin = ""
+                            TextButton(
+                                enabled = !vaultBusy && if (vaultCredentialMode == "PIN") vaultCredential.length in 6..12 else vaultCredential.length in 16..128,
+                                onClick = {
+                                val credential = vaultCredential.toCharArray()
+                                val selectedCredentialMode = if (vaultCredentialMode == "PIN") VaultCredentialMode.PIN else VaultCredentialMode.PASSPHRASE
+                                vaultCredential = ""
                                 vaultBusy = true
                                 vaultDialog = false
                                 scope.launch {
@@ -295,14 +306,14 @@ private fun Obfusc8Screen() {
                                                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
                                                 val original = stream.toByteArray()
                                                 val id = java.util.UUID.randomUUID().toString()
-                                                try { RecoveryVault.store(context, id, original, pin) }
+                                                try { RecoveryVault.store(context, id, original, credential, selectedCredentialMode) }
                                                 finally { original.fill(0); stream.reset() }
                                                 context.getSharedPreferences("obfusc8_vault_index", 0).edit()
-                                                    .putString("latest_item", id).apply()
+                                                    .putString("latest_item", id).putString("credential_mode", vaultCredentialMode).apply()
                                                 id
                                             } else {
                                                 val id = vaultItemId ?: error("No recovery copy found")
-                                                val restored = RecoveryVault.restore(context, id, pin)
+                                                val restored = RecoveryVault.restore(context, id, credential, selectedCredentialMode)
                                                 try {
                                                     val bitmap = BitmapFactory.decodeByteArray(restored, 0, restored.size)
                                                         ?: error("Recovery data is not a supported image")
@@ -326,7 +337,7 @@ private fun Obfusc8Screen() {
                                 }
                             }) { Text(if (vaultMode == "store") "Encrypt & save" else "Unlock") }
                         },
-                        dismissButton = { TextButton(onClick = { vaultDialog = false; vaultPin = "" }, enabled = !vaultBusy) { Text("Cancel") } }
+                        dismissButton = { TextButton(onClick = { vaultDialog = false; vaultCredential = "" }, enabled = !vaultBusy) { Text("Cancel") } }
                     )
                 }
 
