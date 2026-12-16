@@ -288,7 +288,7 @@ private fun Obfusc8Screen() {
                                 Button(
                                     onClick = {
                                         val selected = selection
-                                        if (selected == null || imageViewSize.width <= 0 || imageViewSize.height <= 0) {
+                                        if ((selected == null && aiRegions.isEmpty()) || imageViewSize.width <= 0 || imageViewSize.height <= 0) {
                                             status = "Select a region before exporting."
                                         } else {
                                             isSaving = true
@@ -543,7 +543,7 @@ private fun redactBitmapWithRust(
 private fun exportVerifiedPng(
     context: android.content.Context,
     source: Bitmap,
-    selection: Rect,
+    selection: Rect?,
     suggestions: List<AiDetectedRegion>,
     viewWidth: Int,
     viewHeight: Int
@@ -553,10 +553,11 @@ private fun exportVerifiedPng(
         require(suggestions.size <= 100) { "Too many AI suggestions; review and rescan a smaller image" }
         suggestions.map { android.graphics.Rect(it.bounds) }
     } else {
-        val left = (selection.left * source.width / viewWidth).toInt().coerceIn(0, source.width - 1)
-        val top = (selection.top * source.height / viewHeight).toInt().coerceIn(0, source.height - 1)
-        val right = ceil(selection.right * source.width / viewWidth).toInt().coerceIn(left + 1, source.width)
-        val bottom = ceil(selection.bottom * source.height / viewHeight).toInt().coerceIn(top + 1, source.height)
+        val manual = selection ?: error("Select a region before exporting")
+        val left = (manual.left * source.width / viewWidth).toInt().coerceIn(0, source.width - 1)
+        val top = (manual.top * source.height / viewHeight).toInt().coerceIn(0, source.height - 1)
+        val right = ceil(manual.right * source.width / viewWidth).toInt().coerceIn(left + 1, source.width)
+        val bottom = ceil(manual.bottom * source.height / viewHeight).toInt().coerceIn(top + 1, source.height)
         listOf(android.graphics.Rect(left, top, right, bottom))
     }
     require(regions.all { it.width() >= 2 && it.height() >= 2 }) { "Selection is too small" }
