@@ -7,6 +7,8 @@ import android.security.keystore.KeyProperties
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
@@ -16,10 +18,11 @@ import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+internal enum class VaultCredentialMode { PIN, PASSPHRASE }
+
 /**
- * Local recovery vault for user-authorized restoration of an untouched original.
- * The PIN is combined with a non-exportable Android Keystore HMAC key before
- * deriving an AES-256 key. No network or backup path is used.
+ * Local-only recovery vault. New items use OBF8VA02 with an explicit credential
+ * mode. OBF8VA01 PIN items remain readable for backward compatibility.
  */
 internal object RecoveryVault {
     private const val KEY_ALIAS = "obfusc8.recovery.v1"
@@ -27,12 +30,20 @@ internal object RecoveryVault {
     private const val MAX_ATTEMPTS = 5
     private const val LOCKOUT_MS = 5 * 60 * 1000L
     private const val MAX_ITEM_BYTES = 50 * 1024 * 1024
-    private const val HEADER_BYTES = 8 + 16 + 12
+    private const val V1_HEADER_BYTES = 8 + 16 + 12
+    private const val V2_HEADER_BYTES = 8 + 1 + 16 + 12
     private const val TAG_BYTES = 16
-    private const val AAD = "Obfusc8-Recovery-v1"
+    private const val V1_AAD = "Obfusc8-Recovery-v1"
+    private const val V2_AAD = "Obfusc8-Recovery-v2"
     private val random = SecureRandom()
 
-    fun store(context: Context, id: String, plaintext: ByteArray, pin: CharArray) {
+    fun store(
+        context: Context,
+        id: String,
+        plaintext: ByteArray,
+        credential: CharArray,
+        mode: VaultCredentialMode
+    ) {
         var salt: ByteArray? = null
         var iv: ByteArray? = null
         var encrypted: ByteArray? = null
@@ -40,7 +51,7 @@ internal object RecoveryVault {
         var temporary: File? = null
         try {
             validateId(id)
-            validatePin(pin)
+            validateCredential(credential, mode)
             require(plaintext.isNotEmpty() && plaintext.size <= MAX_ITEM_BYTES) {
                 "Original exceeds 50 MiB"
             }
@@ -50,13 +61,14 @@ internal object RecoveryVault {
 
             salt = ByteArray(16).also(random::nextBytes)
             iv = ByteArray(12).also(random::nextBytes)
-            val key = deriveKey(pin, salt)
+            val key = deriveKey(credential, mode, salt, "Obfusc8-Recovery-v2")
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
-            cipher.updateAAD(AAD.toByteArray(Charsets.UTF_8))
+            cipher.updateAAD("$V2_AAD:${mode.name}".toByteArray(Charsets.UTF_8))
             encrypted = cipher.doFinal(plaintext)
-            output = ByteBuffer.allocate(HEADER_BYTES + encrypted.size)
-                .put("OBF8VA01".toByteArray(Charsets.US_ASCII))
+            output = ByteBuffer.allocate(V2_HEADER_BYTES + encrypted.size)
+                .put("OBF8VA02".toByteArray(Charsets.US_ASCII))
+                .put(if (mode == VaultCredentialMode.PIN) 0 else 1)
                 .put(salt).put(iv).put(encrypted).array()
 
             temporary = File.createTempFile("vault-", ".tmp", directory)
@@ -74,18 +86,23 @@ internal object RecoveryVault {
             encrypted?.fill(0)
             salt?.fill(0)
             iv?.fill(0)
-            pin.fill('\u0000')
+            credential.fill('\u0000')
         }
     }
 
-    fun restore(context: Context, id: String, pin: CharArray): ByteArray {
+    fun restore(
+        context: Context,
+        id: String,
+        credential: CharArray,
+        mode: VaultCredentialMode
+    ): ByteArray {
         var blob: ByteArray? = null
         var salt: ByteArray? = null
         var iv: ByteArray? = null
         var ciphertext: ByteArray? = null
         try {
             validateId(id)
-            validatePin(pin)
+            validateCredential(credential, mode)
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val now = SystemClock.elapsedRealtime()
             check(now >= prefs.getLong("locked_until", 0L)) {
@@ -95,7 +112,8 @@ internal object RecoveryVault {
             val file = File(vaultDirectory(context), "$id.obf")
             require(file.isFile) { "Recovery item not found" }
             val fileLength = file.length()
-            require(fileLength in (HEADER_BYTES + TAG_BYTES).toLong()..(HEADER_BYTES + MAX_ITEM_BYTES + TAG_BYTES).toLong()) {
+            require(fileLength in (V1_HEADER_BYTES + TAG_BYTES).toLong()..
+                (V2_HEADER_BYTES + MAX_ITEM_BYTES + TAG_BYTES).toLong()) {
                 "Invalid vault item size"
             }
             blob = file.readBytes()
@@ -103,18 +121,38 @@ internal object RecoveryVault {
 
             val input = ByteBuffer.wrap(blob)
             val magic = ByteArray(8).also(input::get)
-            require(magic.contentEquals("OBF8VA01".toByteArray(Charsets.US_ASCII))) {
-                "Unsupported vault format"
+            val v1 = magic.contentEquals("OBF8VA01".toByteArray(Charsets.US_ASCII))
+            val v2 = magic.contentEquals("OBF8VA02".toByteArray(Charsets.US_ASCII))
+            require(v1 || v2) { "Unsupported vault format" }
+
+            val actualMode = if (v1) {
+                VaultCredentialMode.PIN
+            } else {
+                when (input.get().toInt() and 0xFF) {
+                    0 -> VaultCredentialMode.PIN
+                    1 -> VaultCredentialMode.PASSPHRASE
+                    else -> error("Invalid vault credential type")
+                }
             }
+            require(actualMode == mode) {
+                if (actualMode == VaultCredentialMode.PIN) "This item uses a PIN. Select PIN to unlock."
+                else "This item uses a passphrase. Select passphrase to unlock."
+            }
+            validateCredential(credential, actualMode)
+
             salt = ByteArray(16).also(input::get)
             iv = ByteArray(12).also(input::get)
             ciphertext = ByteArray(input.remaining()).also(input::get)
 
             try {
-                val key = deriveKey(pin, salt)
+                val key = if (v1) deriveLegacyPinKey(credential, salt)
+                    else deriveKey(credential, actualMode, salt, "Obfusc8-Recovery-v2")
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
-                cipher.updateAAD(AAD.toByteArray(Charsets.UTF_8))
+                cipher.updateAAD(
+                    if (v1) V1_AAD.toByteArray(Charsets.UTF_8)
+                    else "$V2_AAD:${actualMode.name}".toByteArray(Charsets.UTF_8)
+                )
                 val clear = cipher.doFinal(ciphertext)
                 prefs.edit().remove("failures").remove("locked_until").apply()
                 return clear
@@ -125,14 +163,14 @@ internal object RecoveryVault {
                     editor.putLong("locked_until", now + LOCKOUT_MS).putInt("failures", 0)
                 }
                 editor.apply()
-                throw IllegalArgumentException("Incorrect PIN or damaged recovery item")
+                throw IllegalArgumentException("Incorrect credential or damaged recovery item")
             }
         } finally {
             ciphertext?.fill(0)
             salt?.fill(0)
             iv?.fill(0)
             blob?.fill(0)
-            pin.fill('\u0000')
+            credential.fill('\u0000')
         }
     }
 
@@ -147,13 +185,34 @@ internal object RecoveryVault {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { "Invalid vault item ID" }
     }
 
-    private fun validatePin(pin: CharArray) {
-        require(pin.size in 6..12 && pin.all { it in '0'..'9' }) {
-            "Use a 6–12 digit PIN"
+    private fun validateCredential(value: CharArray, mode: VaultCredentialMode) {
+        when (mode) {
+            VaultCredentialMode.PIN -> require(value.size in 6..12 && value.all { it in '0'..'9' }) {
+                "Use a 6–12 digit PIN"
+            }
+            VaultCredentialMode.PASSPHRASE -> {
+                require(value.size in 16..128 && value.none { it.isISOControl() }) {
+                    "Use a passphrase of 16–128 characters without control characters"
+                }
+                val bytes = encodePassphrase(value)
+                try {
+                    require(bytes.size <= 512) { "Passphrase is too long when encoded" }
+                } finally {
+                    bytes.fill(0)
+                }
+            }
         }
     }
 
-    private fun deriveKey(pin: CharArray, salt: ByteArray): SecretKeySpec {
+    private fun deriveLegacyPinKey(pin: CharArray, salt: ByteArray): SecretKeySpec =
+        deriveKey(pin, VaultCredentialMode.PIN, salt, "Obfusc8-PIN-KDF-v1")
+
+    private fun deriveKey(
+        credential: CharArray,
+        mode: VaultCredentialMode,
+        salt: ByteArray,
+        domain: String
+    ): SecretKeySpec {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         if (!keyStore.containsAlias(KEY_ALIAS)) {
             val generator = KeyGenerator.getInstance(
@@ -169,18 +228,27 @@ internal object RecoveryVault {
 
         val hmac = Mac.getInstance("HmacSHA256")
         hmac.init(keyStore.getKey(KEY_ALIAS, null))
-        hmac.update("Obfusc8-PIN-KDF-v1".toByteArray(Charsets.UTF_8))
+        hmac.update(domain.toByteArray(Charsets.UTF_8))
         hmac.update(salt)
-
-        // PINs are ASCII digits, so encode without creating an immutable String.
-        val pinBytes = ByteArray(pin.size) { pin[it].code.toByte() }
+        val credentialBytes = if (mode == VaultCredentialMode.PIN) {
+            ByteArray(credential.size) { credential[it].code.toByte() }
+        } else encodePassphrase(credential)
         var derived: ByteArray? = null
         return try {
-            derived = hmac.doFinal(pinBytes)
+            derived = hmac.doFinal(credentialBytes)
             SecretKeySpec(derived, "AES")
         } finally {
-            pinBytes.fill(0)
+            credentialBytes.fill(0)
             derived?.fill(0)
         }
+    }
+
+    private fun encodePassphrase(value: CharArray): ByteArray {
+        val encoded = Charsets.UTF_8.newEncoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .encode(CharBuffer.wrap(value))
+        return ByteArray(encoded.remaining()).also { encoded.get(it) }
+            .also { if (encoded.hasArray()) encoded.array().fill(0) }
     }
 }
