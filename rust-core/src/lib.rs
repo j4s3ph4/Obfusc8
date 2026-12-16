@@ -146,6 +146,9 @@ mod android_jni {
                 .get_string(&input)
                 .map_err(|_| "Invalid text input")?
                 .into();
+            if source.len() > 1_048_576 {
+                return Err("Text exceeds the 1 MiB processing limit");
+            }
             let redacted = redact_text(&source, redact_emails == 1, redact_phones == 1)
                 .map_err(|_| "Text redaction failed")?;
             let output = env
