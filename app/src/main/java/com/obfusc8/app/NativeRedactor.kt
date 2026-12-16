@@ -9,7 +9,6 @@ internal object NativeRedactor {
         System.loadLibrary("obfusc8_core")
     }
 
-    @JvmStatic
     external fun redactTextNative(
         source: String,
         redactEmails: Boolean,
