@@ -120,3 +120,50 @@ mod tests {
         assert_eq!(redact_text("", true, true).unwrap(), "");
     }
 }
+
+
+// JNI boundary: expose only bounded text redaction to the Android UI.
+// Image buffers remain in the existing Kotlin export path until a separately
+// tested bitmap/JNI contract is introduced.
+#[cfg(target_os = "android")]
+mod android_jni {
+    use super::redact_text;
+    use jni::objects::{JClass, JString};
+    use jni::sys::{jboolean, jstring};
+    use jni::JNIEnv;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_obfusc8_app_NativeRedactor_redactTextNative(
+        mut env: JNIEnv,
+        _class: JClass,
+        input: JString,
+        redact_emails: jboolean,
+        redact_phones: jboolean,
+    ) -> jstring {
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let source: String = env
+                .get_string(&input)
+                .map_err(|_| "Invalid text input")?
+                .into();
+            let redacted = redact_text(&source, redact_emails == 1, redact_phones == 1)
+                .map_err(|_| "Text redaction failed")?;
+            let output = env
+                .new_string(redacted)
+                .map_err(|_| "Could not allocate redacted output")?;
+            Ok::<jstring, &'static str>(output.into_raw())
+        }));
+
+        match result {
+            Ok(Ok(output)) => output,
+            Ok(Err(message)) => {
+                let _ = env.throw_new("java/lang/IllegalStateException", message);
+                std::ptr::null_mut()
+            }
+            Err(_) => {
+                let _ = env.throw_new("java/lang/IllegalStateException", "Native redaction failed");
+                std::ptr::null_mut()
+            }
+        }
+    }
+}
