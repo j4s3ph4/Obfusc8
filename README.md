@@ -77,7 +77,7 @@ These controls reduce common exposure paths; they do not protect against a roote
 
 ## Android APK builds and signed releases
 
-The CI workflow builds an unsigned debug APK for testing. Release signing runs only when a `v*` tag is pushed; it builds the release variant, signs it, verifies the APK certificate, and uploads the signed APK artifact. A pushed `v*` tag also publishes a GitHub Release with the signed APK attached. Manual workflow dispatch currently runs the debug build only.
+The CI workflow builds an unsigned debug APK for testing with the separate package ID `com.obfusc8.app.preview`, so it can be installed alongside an existing Obfusc8 app without overwriting its local vault. Release signing runs only when a `v*` tag is pushed; it builds the release variant, signs it, verifies the APK certificate, and uploads the signed APK artifact. A pushed `v*` tag also publishes a GitHub Release with the signed APK attached. Manual workflow dispatch currently runs the debug build only.
 
 ### One-time release-key setup
 
@@ -99,12 +99,12 @@ Never paste secret values into source files, workflow logs, issues, or pull requ
 ### Build and publish
 
 1. Add the four Actions secrets above.
-2. After the debug APK passes device testing and the release code is approved and merged, create and push a version tag such as `v0.1.0-beta.1` on the intended release commit.
+2. After the debug APK passes device testing and the release code is approved and merged, create and push a version tag such as `v0.2.0-beta.1` on the intended release commit.
 3. The tag-triggered workflow builds and signs the release APK, verifies its certificate, and attaches it to the GitHub Release.
 
 A manual workflow run uploads only the debug APK and does not sign or publish a release. A tag push triggers signing and publishes the release. The workflow fails if any signing secret is missing. The keystore is written only to the temporary GitHub runner and removed after signing.
 
-Beta version: **0.1.0-beta.1** (version code 3). This beta is a pre-release test build; it is not a stable release.
+Beta version: **0.2.0-beta.1** (version code 4). This beta is a pre-release test build; it is not a stable release.
 ## Build Android
 
 Requirements: Android Studio, JDK 17, and Android SDK 35.
