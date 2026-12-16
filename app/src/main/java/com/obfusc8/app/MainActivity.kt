@@ -337,7 +337,7 @@ private fun exportVerifiedPng(
     val resolver = context.contentResolver
     val outputUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
         ?: error("Could not create output file")
-    try {
+    return try {
         resolver.openOutputStream(outputUri, "w")?.use { it.write(bytes) }
             ?: error("Could not write output file")
         val reopened = resolver.openInputStream(outputUri)?.use { BitmapFactory.decodeStream(it) }
@@ -363,5 +363,7 @@ private fun exportVerifiedPng(
         resolver.delete(outputUri, null, null)
         flattened.recycle()
         throw failure
+    } finally {
+        bytes.fill(0)
     }
 }
