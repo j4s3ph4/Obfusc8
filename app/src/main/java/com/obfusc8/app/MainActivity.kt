@@ -71,6 +71,7 @@ private fun Obfusc8Screen() {
     var hidePhones by remember { mutableStateOf(true) }
     var sourceBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var selection by remember { mutableStateOf<Rect?>(null) }
+    var dragOrigin by remember { mutableStateOf(Offset.Zero) }
     var imageViewSize by remember { mutableStateOf(IntSize.Zero) }
     var status by remember { mutableStateOf("Choose an image to begin.") }
     var isSaving by remember { mutableStateOf(false) }
@@ -162,14 +163,14 @@ private fun Obfusc8Screen() {
                                     .onSizeChanged { imageViewSize = it }
                                     .pointerInput(bitmap, imageViewSize) {
                                         detectDragGestures(
-                                            onDragStart = { p -> selection = Rect(p.x, p.y, p.x, p.y) },
+                                            onDragStart = { p -> dragOrigin = p; selection = Rect(p.x, p.y, p.x, p.y) },
                                             onDrag = { change, _ ->
                                                 change.consume()
                                                 val start = selection ?: return@detectDragGestures
                                                 val x = change.position.x.coerceIn(0f, size.width.toFloat())
                                                 val y = change.position.y.coerceIn(0f, size.height.toFloat())
-                                                selection = Rect(min(start.left, x), min(start.top, y),
-                                                    max(start.left, x), max(start.top, y))
+                                                selection = Rect(min(dragOrigin.x, x), min(dragOrigin.y, y),
+                                                    max(dragOrigin.x, x), max(dragOrigin.y, y))
                                             }
                                         )
                                     }
