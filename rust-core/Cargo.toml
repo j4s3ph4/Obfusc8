@@ -8,5 +8,5 @@ name = "obfusc8_core"
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
-jni = "0.21.1"
+jni = "0.22.4"
 regex = "1.11"
