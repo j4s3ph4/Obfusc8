@@ -133,3 +133,15 @@ GPL-3.0-only. See [LICENSE](LICENSE).
 ---
 
 **Created by f4lkN Studios**
+
+## Budget Android support
+
+The Android image pipeline is bounded for entry-level devices:
+
+- Imported image files are limited to 32 MiB and decoded to a maximum working size of 8 megapixels.
+- Images with unusually large encoded dimensions are rejected before full decoding.
+- OCR and face detection run on a temporary analysis copy with a maximum 1600-pixel edge; detected rectangles are mapped back to the working image.
+- Temporary decode and AI-analysis bitmaps are recycled after use.
+- AI detections remain suggestions. Review every suggested region and manually check the full image before exporting.
+
+The 8-megapixel working limit is an intentional memory/performance trade-off. Very high-resolution originals are downsampled during import; keep an untouched original separately if full-resolution archival quality is required.

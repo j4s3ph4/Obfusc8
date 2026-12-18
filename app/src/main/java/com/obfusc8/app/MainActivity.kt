@@ -46,8 +46,8 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
-private const val MAX_DECODED_PIXELS = 25_000_000L
-private const val MAX_SOURCE_BYTES = 50 * 1024 * 1024
+private const val MAX_DECODED_PIXELS = 8_000_000L
+private const val MAX_SOURCE_BYTES = 32 * 1024 * 1024
 
 private val Obfusc8Colors = darkColorScheme(
     primary = Color(0xFFB8A7FF), onPrimary = Color(0xFF171321),
@@ -392,10 +392,7 @@ private fun Obfusc8Screen() {
                                                 val id = vaultItemId ?: error("No recovery copy found")
                                                 val restored = RecoveryVault.restore(context, id, credential, selectedCredentialMode)
                                                 try {
-                                                    val bitmap = BitmapFactory.decodeByteArray(restored, 0, restored.size)
-                                                        ?: error("Recovery data is not a supported image")
-                                                    require(bitmap.width.toLong() * bitmap.height <= MAX_DECODED_PIXELS)
-                                                    bitmap
+                                                    val bitmap = decodeBoundedImage(restored)
                                                 } finally { restored.fill(0) }
                                             }
                                             } finally {
@@ -457,7 +454,7 @@ private fun readBounded(input: java.io.InputStream): ByteArray {
             val count = input.read(buffer)
             if (count < 0) break
             total += count
-            require(total <= MAX_SOURCE_BYTES) { "Source file exceeds the 50 MiB import limit" }
+            require(total <= MAX_SOURCE_BYTES) { "Source file exceeds the 32 MiB import limit" }
             output.write(buffer, 0, count)
         }
         output.toByteArray()
@@ -472,7 +469,7 @@ private fun decodeBoundedImage(bytes: ByteArray): Bitmap {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Unsupported image" }
-    require(bounds.outWidth.toLong() * bounds.outHeight.toLong() <= 200_000_000L) {
+    require(bounds.outWidth.toLong() * bounds.outHeight.toLong() <= 100_000_000L) {
         "Source image exceeds hard pixel limit"
     }
     var sample = 1
@@ -483,8 +480,12 @@ private fun decodeBoundedImage(bytes: ByteArray): Bitmap {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }) ?: error("Image decoder returned no bitmap")
-    require(decoded.width.toLong() * decoded.height.toLong() <= MAX_DECODED_PIXELS)
-    return decoded.copy(Bitmap.Config.ARGB_8888, false) ?: error("Could not create processing bitmap")
+    return try {
+        require(decoded.width.toLong() * decoded.height.toLong() <= MAX_DECODED_PIXELS)
+        decoded.copy(Bitmap.Config.ARGB_8888, false) ?: error("Could not create processing bitmap")
+    } finally {
+        decoded.recycle()
+    }
 }
 
 private fun redactBitmapWithRust(
@@ -492,7 +493,7 @@ private fun redactBitmapWithRust(
     regions: List<android.graphics.Rect>
 ): Bitmap {
     val pixelCount = source.width.toLong() * source.height.toLong()
-    require(pixelCount in 1..25_000_000L) { "Image exceeds the native processing limit" }
+    require(pixelCount in 1..8_000_000L) { "Image exceeds the 8-megapixel native processing limit" }
     require(regions.isNotEmpty() && regions.size <= 100) { "Select between 1 and 100 regions" }
     regions.forEach { region ->
         require(region.left >= 0 && region.top >= 0 &&

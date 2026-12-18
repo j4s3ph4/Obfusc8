@@ -11,11 +11,12 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.ceil
 
 /**
- * Offline, on-device candidate detection. Results are suggestions only:
- * OCR and face detection are imperfect and every region must be reviewed.
- * Recognized text is never retained in the returned result.
+ * Offline candidate detection. A small analysis copy limits CPU and memory use
+ * on entry-level devices. Coordinates are mapped back to the original bitmap.
+ * Results are suggestions only and every region must be reviewed.
  */
 data class AiDetectedRegion(
     val bounds: Rect,
@@ -23,6 +24,9 @@ data class AiDetectedRegion(
 )
 
 object OnDeviceAiScanner {
+    private const val MAX_ANALYSIS_EDGE = 1600
+    private const val MAX_SOURCE_PIXELS = 8_000_000L
+
     private val emailPattern = Regex("(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}")
     private val phonePattern = Regex("(?<![A-Za-z0-9])(?:\\+?\\d[\\d .()/-]{5,}\\d)(?![A-Za-z0-9])")
     private val idLabelPattern = Regex(
@@ -31,10 +35,23 @@ object OnDeviceAiScanner {
 
     suspend fun scan(bitmap: Bitmap): List<AiDetectedRegion> {
         require(!bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0)
-        require(bitmap.width.toLong() * bitmap.height <= 25_000_000L) {
-            "Image exceeds the 25-megapixel AI scan limit"
+        require(bitmap.width.toLong() * bitmap.height <= MAX_SOURCE_PIXELS) {
+            "Image exceeds the 8-megapixel processing limit"
         }
-        val image = InputImage.fromBitmap(bitmap, 0)
+
+        val scale = minOf(1f, MAX_ANALYSIS_EDGE.toFloat() / maxOf(bitmap.width, bitmap.height))
+        val analysisBitmap = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else bitmap
+
+        val xScale = bitmap.width.toFloat() / analysisBitmap.width
+        val yScale = bitmap.height.toFloat() / analysisBitmap.height
+        val image = InputImage.fromBitmap(analysisBitmap, 0)
         val results = mutableListOf<AiDetectedRegion>()
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         val detector = FaceDetection.getClient(
@@ -55,7 +72,7 @@ object OnDeviceAiScanner {
                     }
                     val bounds = line.boundingBox
                     if (category != null && bounds != null) {
-                        clamp(bounds, bitmap.width, bitmap.height)?.let {
+                        mapToSource(bounds, xScale, yScale, bitmap.width, bitmap.height)?.let {
                             results += AiDetectedRegion(it, category)
                         }
                     }
@@ -63,7 +80,7 @@ object OnDeviceAiScanner {
             }
             val faces = detector.process(image).awaitResult()
             for (face in faces) {
-                clamp(Rect(face.boundingBox), bitmap.width, bitmap.height)?.let {
+                mapToSource(face.boundingBox, xScale, yScale, bitmap.width, bitmap.height)?.let {
                     results += AiDetectedRegion(it, "Face")
                 }
             }
@@ -71,7 +88,24 @@ object OnDeviceAiScanner {
         } finally {
             recognizer.close()
             detector.close()
+            if (analysisBitmap !== bitmap && !analysisBitmap.isRecycled) analysisBitmap.recycle()
         }
+    }
+
+    private fun mapToSource(
+        rect: Rect,
+        xScale: Float,
+        yScale: Float,
+        width: Int,
+        height: Int
+    ): Rect? {
+        val mapped = Rect(
+            kotlin.math.floor(rect.left * xScale).toInt(),
+            kotlin.math.floor(rect.top * yScale).toInt(),
+            ceil(rect.right * xScale).toInt(),
+            ceil(rect.bottom * yScale).toInt()
+        )
+        return clamp(mapped, width, height)
     }
 
     private fun clamp(rect: Rect, width: Int, height: Int): Rect? {
@@ -89,9 +123,7 @@ object OnDeviceAiScanner {
         for (candidate in regions) {
             val duplicate = unique.any { existing ->
                 existing.category == candidate.category &&
-                    Rect.intersects(existing.bounds, candidate.bounds) &&
-                    (existing.bounds.width() * existing.bounds.height()).toLong() *
-                    (candidate.bounds.width() * candidate.bounds.height()).toLong() > 0L
+                    Rect.intersects(existing.bounds, candidate.bounds)
             }
             if (!duplicate) unique += candidate
         }
