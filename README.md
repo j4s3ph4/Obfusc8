@@ -1,4 +1,4 @@
-# Obfusc8 Lite
+# Obfusc8 — Full & Lite
 
 **Obfusc8** is a local-first privacy and media-redaction toolkit by **f4lkN Studios**. It combines an Android application built with Kotlin and Jetpack Compose with a Rust processing core, with the goal of helping people remove sensitive information from content before sharing it.
 
@@ -21,7 +21,7 @@
 - Kotlin + Jetpack Compose interface with text redaction delegated through JNI to the Rust core (no silent Kotlin fallback).
 - Local text preview for email addresses and phone-like sequences, with a 1 MiB input limit.
 - Image import through Android's system document picker.
-- Bounded source-file reads (32 MiB maximum) and bounded image decoding (maximum 8 megapixels after sampling).
+- Edition-specific bounded imports: Full supports up to 50 MiB / 12 megapixels; Lite supports up to 32 MiB / 8 megapixels.
 - Manual drag-to-select rectangular redaction.
 - Bundled, offline ML Kit OCR and face detection to suggest candidate redaction regions on-device; recognized text is not retained by the scanner.
 - Candidate review overlays, next-suggestion navigation, and one-pass export of up to 100 reviewed AI regions.
@@ -39,7 +39,7 @@
 - Basic, Enhanced, Strong, and Maximum image treatment presets.
 - Unit tests for redaction behavior, buffer validation, and invalid regions.
 
-The Android text and opaque image-fill workflows call the Rust core through a narrow JNI boundary. Kotlin owns image selection, bitmap conversion, PNG export, and saved-file verification; Rust validates and processes the bounded RGBA8 buffer. The Android workflow caps decoded images at 8 megapixels. Temporary Kotlin and Rust buffers are cleared on a best-effort basis; this is not guaranteed memory erasure.
+The Android text and opaque image-fill workflows call the Rust core through a narrow JNI boundary. Kotlin owns image selection, bitmap conversion, PNG export, and saved-file verification; Rust validates and processes the bounded RGBA8 buffer. The Full workflow caps decoded images at 12 megapixels; Lite caps them at 8 megapixels. Temporary Kotlin and Rust buffers are cleared on a best-effort basis; this is not guaranteed memory erasure.
 
 ## Security and privacy model
 
@@ -77,7 +77,7 @@ These controls reduce common exposure paths; they do not protect against a roote
 
 ## Android APK builds and signed releases
 
-The CI workflow builds an unsigned debug APK for testing with the separate package ID `com.obfusc8.app.preview`, so it can be installed alongside an existing Obfusc8 app without overwriting its local vault. Release signing runs only when a `v*` tag is pushed; it builds the release variant, signs it, verifies the APK certificate, and uploads the signed APK artifact. A pushed `v*` tag also publishes a GitHub Release with the signed APK attached. Manual workflow dispatch currently runs the debug build only.
+The CI workflow builds two unsigned debug APKs. **Obfusc8 Full** uses `com.obfusc8.app.preview`; **Obfusc8 Lite** uses `com.obfusc8.lite.preview`. Both can be installed side by side and neither debug build replaces the corresponding production app. Release IDs are `com.obfusc8.app` (Full, retained for update compatibility) and `com.obfusc8.lite` (Lite). Release signing runs only when a `v*` tag is pushed; it builds, signs and verifies both APKs. Manual workflow dispatch builds both debug editions only.
 
 ### One-time release-key setup
 
@@ -100,18 +100,20 @@ Never paste secret values into source files, workflow logs, issues, or pull requ
 
 1. Add the four Actions secrets above.
 2. After the debug APK passes device testing and the release code is approved and merged, create and push a version tag such as `v0.1.1` on the intended release commit.
-3. The tag-triggered workflow builds and signs the release APK, verifies its certificate, and attaches it to the GitHub Release.
+3. The tag-triggered workflow builds and signs both release APKs, verifies each certificate, and attaches both to the GitHub Release.
 
-A manual workflow run uploads only the debug APK and does not sign or publish a release. A tag push triggers signing and publishes the release. The workflow fails if any signing secret is missing. The keystore is written only to the temporary GitHub runner and removed after signing.
+A manual workflow run uploads both debug APKs and does not sign or publish a release. A tag push triggers signing and publishes both release APKs. The workflow fails if any signing secret is missing. The keystore is written only to the temporary GitHub runner and removed after signing.
 
-Lite release: **0.1.1** (version code 5). This is an early release; review the limitations below before relying on it for sensitive material.
+Both editions currently share version **0.1.1** (version code 5). Full uses a 12-megapixel / 50 MiB working limit; Lite uses an 8-megapixel / 32 MiB working limit. Both are early releases; review the limitations below before relying on them for sensitive material.
 ## Build Android
 
 Requirements: Android Studio, JDK 17, and Android SDK 35.
 
-1. Open the repository in Android Studio.
-2. Allow Gradle sync to complete.
-3. Run the app on an Android 8.0+ device or emulator.
+```sh
+gradle --no-daemon :app:assembleFullDebug :app:assembleLiteDebug
+```
+
+The debug outputs are `app/build/outputs/apk/full/debug/app-full-debug.apk` and `app/build/outputs/apk/lite/debug/app-lite-debug.apk`. CI renames them to `Obfusc8-1-Full-debug.apk` and `Obfusc8-2-Lite-debug.apk`. Open the repository in Android Studio, allow Gradle sync to complete, and run either flavor on Android 8.0+.
 
 ## Test Rust core
 
@@ -134,14 +136,12 @@ GPL-3.0-only. See [LICENSE](LICENSE).
 
 **Created by f4lkN Studios**
 
-## Lite performance
+## Edition limits
 
-The Android image pipeline is designed to keep memory use bounded across a broad range of Android devices:
-
-- Imported image files are limited to 32 MiB and decoded to a maximum working size of 8 megapixels.
-- Images with unusually large encoded dimensions are rejected before full decoding.
-- OCR and face detection run on a temporary analysis copy with a maximum 1600-pixel edge; detected rectangles are mapped back to the working image.
+- **Full:** 50 MiB maximum source file; 12-megapixel working bitmap.
+- **Lite:** 32 MiB maximum source file; 8-megapixel working bitmap for lower memory use.
+- Both editions use a temporary AI-analysis copy with a maximum 1600-pixel edge; detected rectangles are mapped back to the working image.
 - Temporary decode and AI-analysis bitmaps are recycled after use.
 - AI detections remain suggestions. Review every suggested region and manually check the full image before exporting.
 
-The 8-megapixel working limit is an intentional memory/performance trade-off. Very high-resolution originals are downsampled during import; keep an untouched original separately if full-resolution archival quality is required.
+Both limits are intentional memory/performance trade-offs. Very high-resolution originals are downsampled during import; keep an untouched original separately if full-resolution archival quality is required.
