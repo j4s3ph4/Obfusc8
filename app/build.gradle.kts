@@ -16,10 +16,27 @@ android {
         versionName = "0.1.1"
     }
 
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") {
+            dimension = "edition"
+            applicationId = "com.obfusc8.app"
+            resValue("string", "app_name", "Obfusc8 Full")
+            buildConfigField("long", "MAX_DECODED_PIXELS", "12_000_000L")
+            buildConfigField("int", "MAX_SOURCE_BYTES", (50 * 1024 * 1024).toString())
+        }
+        create("lite") {
+            dimension = "edition"
+            applicationId = "com.obfusc8.lite"
+            resValue("string", "app_name", "Obfusc8 Lite")
+            buildConfigField("long", "MAX_DECODED_PIXELS", "8_000_000L")
+            buildConfigField("int", "MAX_SOURCE_BYTES", (32 * 1024 * 1024).toString())
+        }
+    }
+
     buildTypes {
         getByName("debug") {
-            // Keep test builds installable alongside the existing app so testing
-            // cannot overwrite or erase the user's current local recovery vault.
+            // Separate preview IDs keep both test editions alongside production apps.
             applicationIdSuffix = ".preview"
             versionNameSuffix = "-preview"
         }
@@ -27,6 +44,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
