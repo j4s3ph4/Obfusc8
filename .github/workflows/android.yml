@@ -59,7 +59,7 @@ jobs:
           cp "$LITE_DEBUG_APK" "$RUNNER_TEMP/obfusc8-debug/Obfusc8-2-Lite-debug.apk"
           test -s "$RUNNER_TEMP/obfusc8-debug/Obfusc8-1-Full-debug.apk"
           test -s "$RUNNER_TEMP/obfusc8-debug/Obfusc8-2-Lite-debug.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: obfusc8-full-and-lite-debug-apks
           path: ${{ runner.temp }}/obfusc8-debug/*.apk
@@ -135,7 +135,7 @@ jobs:
           rm -f "$RUNNER_TEMP/obfusc8-release.jks"
           test -s "$RUNNER_TEMP/obfusc8-release/Obfusc8-1-Full.apk"
           test -s "$RUNNER_TEMP/obfusc8-release/Obfusc8-2-Lite.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: obfusc8-full-and-lite-release-apks-signed
           path: |
