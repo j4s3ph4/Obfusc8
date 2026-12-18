@@ -480,8 +480,12 @@ private fun decodeBoundedImage(bytes: ByteArray): Bitmap {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }) ?: error("Image decoder returned no bitmap")
-    require(decoded.width.toLong() * decoded.height.toLong() <= MAX_DECODED_PIXELS)
-    return decoded.copy(Bitmap.Config.ARGB_8888, false) ?: error("Could not create processing bitmap")
+    return try {
+        require(decoded.width.toLong() * decoded.height.toLong() <= MAX_DECODED_PIXELS)
+        decoded.copy(Bitmap.Config.ARGB_8888, false) ?: error("Could not create processing bitmap")
+    } finally {
+        decoded.recycle()
+    }
 }
 
 private fun redactBitmapWithRust(
