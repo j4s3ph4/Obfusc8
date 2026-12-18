@@ -1,4 +1,4 @@
-# Obfusc8
+# Obfusc8 Lite
 
 **Obfusc8** is a local-first privacy and media-redaction toolkit by **f4lkN Studios**. It combines an Android application built with Kotlin and Jetpack Compose with a Rust processing core, with the goal of helping people remove sensitive information from content before sharing it.
 
@@ -21,7 +21,7 @@
 - Kotlin + Jetpack Compose interface with text redaction delegated through JNI to the Rust core (no silent Kotlin fallback).
 - Local text preview for email addresses and phone-like sequences, with a 1 MiB input limit.
 - Image import through Android's system document picker.
-- Bounded source-file reads (50 MiB maximum) and bounded image decoding (maximum 25 megapixels after sampling).
+- Bounded source-file reads (32 MiB maximum) and bounded image decoding (maximum 8 megapixels after sampling).
 - Manual drag-to-select rectangular redaction.
 - Bundled, offline ML Kit OCR and face detection to suggest candidate redaction regions on-device; recognized text is not retained by the scanner.
 - Candidate review overlays, next-suggestion navigation, and one-pass export of up to 100 reviewed AI regions.
@@ -39,7 +39,7 @@
 - Basic, Enhanced, Strong, and Maximum image treatment presets.
 - Unit tests for redaction behavior, buffer validation, and invalid regions.
 
-The Android text and opaque image-fill workflows call the Rust core through a narrow JNI boundary. Kotlin owns image selection, bitmap conversion, PNG export, and saved-file verification; Rust validates and processes the bounded RGBA8 buffer. The Android workflow caps decoded images at 25 megapixels. Temporary Kotlin and Rust buffers are cleared on a best-effort basis; this is not guaranteed memory erasure.
+The Android text and opaque image-fill workflows call the Rust core through a narrow JNI boundary. Kotlin owns image selection, bitmap conversion, PNG export, and saved-file verification; Rust validates and processes the bounded RGBA8 buffer. The Android workflow caps decoded images at 8 megapixels. Temporary Kotlin and Rust buffers are cleared on a best-effort basis; this is not guaranteed memory erasure.
 
 ## Security and privacy model
 
@@ -99,12 +99,12 @@ Never paste secret values into source files, workflow logs, issues, or pull requ
 ### Build and publish
 
 1. Add the four Actions secrets above.
-2. After the debug APK passes device testing and the release code is approved and merged, create and push a version tag such as `v0.2.0-beta.1` on the intended release commit.
+2. After the debug APK passes device testing and the release code is approved and merged, create and push a version tag such as `v0.1.1` on the intended release commit.
 3. The tag-triggered workflow builds and signs the release APK, verifies its certificate, and attaches it to the GitHub Release.
 
 A manual workflow run uploads only the debug APK and does not sign or publish a release. A tag push triggers signing and publishes the release. The workflow fails if any signing secret is missing. The keystore is written only to the temporary GitHub runner and removed after signing.
 
-Beta version: **0.2.0-beta.1** (version code 4). This beta is a pre-release test build; it is not a stable release.
+Lite release: **0.1.1** (version code 5). This is an early release; review the limitations below before relying on it for sensitive material.
 ## Build Android
 
 Requirements: Android Studio, JDK 17, and Android SDK 35.
@@ -134,9 +134,9 @@ GPL-3.0-only. See [LICENSE](LICENSE).
 
 **Created by f4lkN Studios**
 
-## Budget Android support
+## Lite performance
 
-The Android image pipeline is bounded for entry-level devices:
+The Android image pipeline is designed to keep memory use bounded across a broad range of Android devices:
 
 - Imported image files are limited to 32 MiB and decoded to a maximum working size of 8 megapixels.
 - Images with unusually large encoded dimensions are rejected before full decoding.
