@@ -52,8 +52,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/obfusc8-debug"
-          cp app/build/outputs/apk/full/debug/app-full-debug.apk "$RUNNER_TEMP/obfusc8-debug/Obfusc8-1-Full-debug.apk"
-          cp app/build/outputs/apk/lite/debug/app-lite-debug.apk "$RUNNER_TEMP/obfusc8-debug/Obfusc8-2-Lite-debug.apk"
+          FULL_DEBUG_APK="$(find app/build/outputs/apk/full/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          LITE_DEBUG_APK="$(find app/build/outputs/apk/lite/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$FULL_DEBUG_APK" && test -n "$LITE_DEBUG_APK"
+          cp "$FULL_DEBUG_APK" "$RUNNER_TEMP/obfusc8-debug/Obfusc8-1-Full-debug.apk"
+          cp "$LITE_DEBUG_APK" "$RUNNER_TEMP/obfusc8-debug/Obfusc8-2-Lite-debug.apk"
           test -s "$RUNNER_TEMP/obfusc8-debug/Obfusc8-1-Full-debug.apk"
           test -s "$RUNNER_TEMP/obfusc8-debug/Obfusc8-2-Lite-debug.apk"
       - uses: actions/upload-artifact@v4
@@ -124,8 +127,11 @@ jobs:
             "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/obfusc8-release/$name"
             rm -f "$aligned"
           }
-          sign_apk app/build/outputs/apk/full/release/app-full-release-unsigned.apk Obfusc8-1-Full.apk
-          sign_apk app/build/outputs/apk/lite/release/app-lite-release-unsigned.apk Obfusc8-2-Lite.apk
+          FULL_RELEASE_APK="$(find app/build/outputs/apk/full/release -maxdepth 1 -name '*.apk' -print -quit)"
+          LITE_RELEASE_APK="$(find app/build/outputs/apk/lite/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$FULL_RELEASE_APK" && test -n "$LITE_RELEASE_APK"
+          sign_apk "$FULL_RELEASE_APK" Obfusc8-1-Full.apk
+          sign_apk "$LITE_RELEASE_APK" Obfusc8-2-Lite.apk
           rm -f "$RUNNER_TEMP/obfusc8-release.jks"
           test -s "$RUNNER_TEMP/obfusc8-release/Obfusc8-1-Full.apk"
           test -s "$RUNNER_TEMP/obfusc8-release/Obfusc8-2-Lite.apk"
