@@ -46,8 +46,8 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
-private const val MAX_DECODED_PIXELS = 8_000_000L
-private const val MAX_SOURCE_BYTES = 32 * 1024 * 1024
+private val MAX_DECODED_PIXELS = BuildConfig.MAX_DECODED_PIXELS
+private val MAX_SOURCE_BYTES = BuildConfig.MAX_SOURCE_BYTES
 
 private val Obfusc8Colors = darkColorScheme(
     primary = Color(0xFFB8A7FF), onPrimary = Color(0xFF171321),
@@ -454,7 +454,7 @@ private fun readBounded(input: java.io.InputStream): ByteArray {
             val count = input.read(buffer)
             if (count < 0) break
             total += count
-            require(total <= MAX_SOURCE_BYTES) { "Source file exceeds the 32 MiB import limit" }
+            require(total <= MAX_SOURCE_BYTES) { "Source file exceeds the ${MAX_SOURCE_BYTES / (1024 * 1024)} MiB import limit" }
             output.write(buffer, 0, count)
         }
         output.toByteArray()
@@ -493,7 +493,7 @@ private fun redactBitmapWithRust(
     regions: List<android.graphics.Rect>
 ): Bitmap {
     val pixelCount = source.width.toLong() * source.height.toLong()
-    require(pixelCount in 1..8_000_000L) { "Image exceeds the 8-megapixel native processing limit" }
+    require(pixelCount in 1..MAX_DECODED_PIXELS) { "Image exceeds the configured native processing limit" }
     require(regions.isNotEmpty() && regions.size <= 100) { "Select between 1 and 100 regions" }
     regions.forEach { region ->
         require(region.left >= 0 && region.top >= 0 &&

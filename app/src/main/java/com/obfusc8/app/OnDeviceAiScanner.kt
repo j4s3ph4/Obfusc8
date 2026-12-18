@@ -25,7 +25,7 @@ data class AiDetectedRegion(
 
 object OnDeviceAiScanner {
     private const val MAX_ANALYSIS_EDGE = 1600
-    private const val MAX_SOURCE_PIXELS = 8_000_000L
+    private val MAX_SOURCE_PIXELS = BuildConfig.MAX_DECODED_PIXELS
 
     private val emailPattern = Regex("(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}")
     private val phonePattern = Regex("(?<![A-Za-z0-9])(?:\\+?\\d[\\d .()/-]{5,}\\d)(?![A-Za-z0-9])")
@@ -36,7 +36,7 @@ object OnDeviceAiScanner {
     suspend fun scan(bitmap: Bitmap): List<AiDetectedRegion> {
         require(!bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0)
         require(bitmap.width.toLong() * bitmap.height <= MAX_SOURCE_PIXELS) {
-            "Image exceeds the 8-megapixel processing limit"
+            "Image exceeds the configured processing limit"
         }
 
         val scale = minOf(1f, MAX_ANALYSIS_EDGE.toFloat() / maxOf(bitmap.width, bitmap.height))
